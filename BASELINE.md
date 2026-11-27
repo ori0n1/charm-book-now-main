@@ -1,5 +1,12 @@
 # Base oficial da produção Bellza — atualizada em 2026-11-27
 
+## Produção ativa — landing page orientada a marcações e gestão
+
+- Cloudflare OAuth confirmou o deployment `f4c43b33-1950-44bd-ad7d-15d00069b84d`, versão `fe7330f8-565e-448e-8d48-03e4ffe5eecd` a 100% do tráfego, do commit funcional `f8e7909b067ff53762866a57cf41f97899afb1a3`. A versão anterior `7fe0499e-48eb-4e5a-ac13-a982bf4aa861` permanece no deployment a 0% para eventual rollback seguro com autorização aplicável.
+- Só três ficheiros de copy/SEO da landing mudaram: `src/routes/index.tsx`, `src/lib/landing-content.ts` e `src/lib/app-brand.ts`. O H1 agora é “Menos faltas. Mais marcações. Mais tempo para o seu negócio.” A comunicação explica reservas online, agenda, clientes, sinais a partir do Pro e lembretes WhatsApp no Premium sujeitos à franquia contratada. Preços, screenshots reais, fluxos de reserva, backend, autenticação, pagamentos e regras de negócio não mudaram.
+- Artefato: 478 ficheiros, manifesto SHA-256 `e0b00356a8cf5d2f2c74a18130a6d4947fe68fcfba857fc529c90f9b2d5b155a`, configuração SHA-256 `cc8af1ea8e4ca14d9e44f27d8cdb0c8d037ed21cae85aa84086c65c7b4b42634`, ETag `4f7b45ad8751b04a49cfae10d7b9705033ba2a3a71cfaf0c78b2468e40a53757`. Os 240 módulos e 223 assets foram conferidos remotamente; a Cloudflare acrescenta apenas o bloco gerido ao `robots.txt`. Preservados 53 bindings, incluindo 24 secrets por nome/tipo, dois crons, domínios e runtime.
+- TypeScript, build de produção com 17 contratos e gate `GATE_APTO` passaram. O preview remoto a 0% e o smoke após publicação passaram em mobile e desktop, sem overflow, erros JavaScript ou imagens carregadas com erro; `/`, `/signup`, `/login`, `/admin/agenda` e `www` responderam. Não foram criadas contas nem realizadas mensagens, cobranças ou escritas de dados reais.
+
 ## Produção ativa — alinhamento visual do estado manual
 
 - Cloudflare OAuth confirmou o deployment `602b0c0d-27a4-4bf7-b9d3-a7795ded4c3a`, versão `7fe0499e-48eb-4e5a-ac13-a982bf4aa861` a 100% do tráfego, com fonte funcional `33e324322fb8e189a9eed05a2436549c52189623`. A versão anterior `e77da792-f3b9-473c-81a1-2ff46f3dc624` permanece disponível para rollback autorizado.
