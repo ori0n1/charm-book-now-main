@@ -13,6 +13,7 @@ import { Toaster } from "sonner";
 
 import { BellzaLogo } from "@/components/bellza-logo";
 import { ThemeProvider } from "@/components/theme-provider";
+import { readCampaign } from "@/lib/growth-attribution";
 import { APP_BRAND } from "@/lib/app-brand";
 import {
   BELLZA_APP_ICON_512,
@@ -209,6 +210,7 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
 
+  useEffect(() => { readCampaign(); }, []);
   useEffect(() => scheduleIdleTask(loadMetaPixel, 1800), []);
 
   useEffect(() => {

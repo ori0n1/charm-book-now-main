@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { readCampaign } from "@/lib/growth-attribution";
 import { X } from "lucide-react";
 
 const STORAGE_KEY = "lumiere.cookies.preferences";
@@ -41,6 +42,7 @@ export function CookieBanner() {
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
       localStorage.removeItem(LEGACY_KEY);
+      readCampaign();
     } catch {
       /* noop */
     }

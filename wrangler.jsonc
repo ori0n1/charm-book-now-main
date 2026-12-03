@@ -48,6 +48,8 @@
     "staging": {
       "name": "tanstack-start-app-staging",
       "workers_dev": true,
+      "routes": [],
+      "triggers": {"crons": []},
       "vars": {
         "APP_URL": "https://tanstack-start-app-staging.silas18-so.workers.dev",
         "EMAIL_NOTIFICATIONS_ENABLED": "false",

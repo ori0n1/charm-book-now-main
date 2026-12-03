@@ -8,6 +8,7 @@ import { APP_BRAND } from "@/lib/app-brand";
 import { getSettledSession, resolveAuthLanding } from "@/lib/auth-landing";
 import { SEGMENT_OPTIONS, type BusinessSegment } from "@/lib/segments";
 import { claimReferral } from "@/lib/referrals.functions";
+import { readCampaign, clearCampaign } from "@/lib/growth-attribution";
 import { createStudioWithTrialGuard } from "@/lib/onboarding.functions";
 import { toast } from "sonner";
 
@@ -102,9 +103,11 @@ function OnboardingPage() {
           businessSegment: segment,
           phone: phone.trim() || null,
           deviceFingerprint: getTrialDeviceFingerprint(),
+          campaign: readCampaign(),
         },
       });
       newStudioId = result.studioId;
+      if (newStudioId && result.campaignRecorded) clearCampaign();
     } catch (error) {
       const message = error instanceof Error ? error.message : "Não foi possível criar o negócio.";
       toast.error(message);

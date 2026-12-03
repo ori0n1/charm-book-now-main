@@ -1,0 +1,11 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {normalizeCampaign,captureCampaign} from "../src/lib/growth-attribution.ts";
+const memory=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)}};
+const campaign='utm_source=meta&utm_medium=paid&utm_campaign=dez26&fbclid=ignore';
+const prefs='lumiere.cookies.preferences';
+test('only campaign labels are extracted',()=>assert.deepEqual(normalizeCampaign({utm_source:'Meta',utm_campaign:'dez26',fbclid:'ignored'}),{utm_source:'meta',utm_campaign:'dez26'}));
+test('no marketing consent means no tracking, including invalid stored consent',()=>{const s=memory();assert.equal(captureCampaign(campaign,s),undefined);s.setItem(prefs,'false');assert.equal(captureCampaign(campaign,s),undefined);assert.equal(s.getItem('bellza.growth.attribution.v1'),null)});
+test('first touch survives redirect and subsequent campaign',()=>{const s=memory();s.setItem(prefs,'{"marketing":true}');assert.equal(captureCampaign(campaign,s,10).utm_campaign,'dez26');assert.equal(captureCampaign('',s,11).utm_campaign,'dez26');assert.equal(captureCampaign('utm_source=google&utm_campaign=new',s,12).utm_campaign,'dez26');});
+test('withdrawn consent clears marketing data',()=>{const s=memory();s.setItem(prefs,'{"marketing":true}');captureCampaign(campaign,s,1);s.setItem(prefs,'{"marketing":false}');assert.equal(captureCampaign('',s,2),undefined);assert.equal(s.getItem('bellza.growth.attribution.v1'),null)});
+test('expired campaign and malformed labels are rejected',()=>{const s=memory();s.setItem(prefs,'{"marketing":true}');captureCampaign(campaign,s,1);assert.equal(captureCampaign('',s,31*86400000),undefined);assert.equal(normalizeCampaign({utm_source:'meta',utm_campaign:'personal@example.com'}),undefined)});

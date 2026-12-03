@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getRequestFingerprint, rateLimitOrThrow } from "@/lib/server-security";
+import { normalizeCampaign } from "@/lib/growth-attribution";
 import { getAdminClient } from "@/lib/supabase-admin.server";
 
 const CreateStudioInput = z.object({
@@ -10,6 +11,7 @@ const CreateStudioInput = z.object({
   businessSegment: z.enum(["beauty", "barbershop", "nail_studio", "clinic", "other"]),
   phone: z.string().trim().optional().nullable(),
   deviceFingerprint: z.string().trim().optional().nullable(),
+  campaign: z.unknown().optional(),
 });
 
 async function sha256Hex(value: string) {
@@ -68,5 +70,17 @@ export const createStudioWithTrialGuard = createServerFn({ method: "POST" })
       throw new Error(friendlyTrialError(error.message));
     }
 
-    return { studioId: typeof studioId === "string" ? studioId : null };
+    const campaign = normalizeCampaign(data.campaign);
+    let campaignRecorded = false;
+    if (typeof studioId === "string" && campaign) {
+      try {
+        const { error: attributionError } = await sb.from("studio_growth_attribution").upsert(
+          { studio_id: studioId, ...campaign },
+          { onConflict: "studio_id", ignoreDuplicates: true },
+        );
+        campaignRecorded = !attributionError;
+        if (attributionError) console.warn("[growth] attribution write failed");
+      } catch { console.warn("[growth] attribution write unavailable"); }
+    }
+    return { studioId: typeof studioId === "string" ? studioId : null, campaignRecorded };
   });
