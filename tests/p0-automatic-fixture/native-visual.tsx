@@ -1,0 +1,10 @@
+import React,{useState} from 'react';
+import {createRoot} from 'react-dom/client';
+import {ProfessionalTimeline} from '../../src/components/agenda/professional-timeline';
+import {isSimultaneousSchedule,visibleServiceLinesForAgenda} from '../../src/components/agenda/joint-service-presentation';
+import rows from '../../tmp/p0/native-visual-rows.json';
+const professionals=rows.map((x,i)=>({id:x.staff_id,name:['Ana QA','Bea QA','Carla QA'][i]}));
+const lines=rows.map((r,i)=>({...r,staff:professionals[i],services:{name:['Serviço A','Serviço B','Serviço C'][i]}}));
+const appointments=visibleServiceLinesForAgenda(lines,'2030-01-04','all','UTC').map(l=>({id:l.id,staffId:l.staff_id,startsAt:l.starts_at,endsAt:l.ends_at,status:'confirmed',serviceName:l.services.name,professionalName:l.staff.name,clientName:'QA Cliente',durationLabel:`${l.duration_min} min`,privateDetails:true,jointBooking:isSimultaneousSchedule(lines,'simultaneous')}));
+function App(){const [opened,setOpened]=useState(''); return <main><p data-testid="opened">{opened}</p><ProfessionalTimeline date={new Date('2030-01-04T14:00:00Z')} now={new Date('2030-01-04T14:00:00Z')} professionals={professionals} appointments={appointments} availability={professionals.map(p=>({staffId:p.id,startMinutes:780,endMinutes:1020}))} timeZone="UTC" onOpenAppointment={a=>setOpened(a.serviceName)} onOpenBlock={()=>{}} onCreateAtSlot={()=>{}} onBlockAtSlot={()=>{}} /></main>};
+createRoot(document.getElementById('root')!).render(<App/>);
