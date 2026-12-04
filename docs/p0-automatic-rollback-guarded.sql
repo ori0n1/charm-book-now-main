@@ -1,6 +1,33 @@
 -- REVIEW ONLY. Do not execute against a live database without release approval.
 BEGIN;
 SET LOCAL lock_timeout='2s';
+-- Reverse only this exact candidate; refuse if any affected definition drifted.
+DO $p0_rollback_guard$
+DECLARE v record; v_hash text;
+BEGIN
+ FOR v IN SELECT * FROM (VALUES
+('active_staff_booking_holds','p_studio_id uuid, p_staff_id uuid','c0d70f8aacd7ae126819d37983942dfa'),
+('confirm_paid_joint_booking','p_request_id uuid, p_stripe_payment_intent_id text','4f215090dfd6ab451fda942bacf6e03f'),
+('create_manual_multi_professional_appointment','p_studio_id uuid, p_assignments jsonb, p_starts_at timestamp with time zone, p_client_id uuid, p_client_name text, p_client_phone text, p_notes text','19477b321e71419704baf1e72d6a3e8c'),
+('create_public_joint_booking','p_studio_slug text, p_starts_at timestamp with time zone, p_service_assignments jsonb, p_client_name text, p_client_phone text, p_client_email text, p_notes text, p_customer_referral_code text','c2a9b52a79daabbd7690c6830298fd0b'),
+('create_studio_walkin_appointment','p_studio_id uuid, p_assignments jsonb, p_starts_at timestamp with time zone, p_client_id uuid, p_client_name text, p_client_phone text, p_notes text','e7ae3c9db88e7d92d96459bdb6485aa9'),
+('diagnose_studio_reschedule_slot','p_appointment_id uuid, p_studio_id uuid, p_local_date date, p_local_time time without time zone','b0d937687924203f387c4576a52f6f70'),
+('edit_owner_resolved_appointment','p_studio_id uuid, p_appointment_id uuid, p_expected_status text, p_starts_at timestamp with time zone, p_assignments jsonb, p_total_price numeric, p_notes text, p_actor_id uuid','e7fa28bd08a2b26efc75d07aec6fc659'),
+('edit_studio_appointment','p_studio_id uuid, p_appointment_id uuid, p_starts_at timestamp with time zone, p_assignments jsonb, p_total_price numeric, p_notes text','856dd607b14bf1aa37316f0c5282d380'),
+('edit_studio_appointment_structure_unpaid','p_studio_id uuid, p_appointment_id uuid, p_starts_at timestamp with time zone, p_assignments jsonb, p_total_price numeric, p_notes text','c041245e2cc60de6bc70394120a6738c'),
+('is_staff_managerial_slot_bookable','p_studio_id uuid, p_staff_id uuid, p_starts_at timestamp with time zone, p_duration_min integer, p_ignore_appointment_id uuid','db876a6c8eb7419b4ff7bedca2aad71c'),
+('move_studio_appointment_stage2','p_studio_id uuid, p_appointment_id uuid, p_starts_at timestamp with time zone, p_assignments jsonb, p_actor_id uuid','3ad57e4711eb7d396142f0d009e864f5'),
+('move_studio_appointment_stage2','p_studio_id uuid, p_appointment_id uuid, p_starts_at timestamp with time zone, p_assignments jsonb, p_actor_id uuid, p_manual_fit boolean','246a9449c65667affff40f5c9ba809a5'),
+('preview_studio_schedule_change','p_studio_id uuid, p_staff_id uuid, p_starts_at timestamp with time zone, p_duration_min integer, p_ignore_appointment_ids uuid[]','f5ff6f1b5babc9ceb75b6d5090b616c9'),
+('release_unpaid_booking_holds_for_owner_fit','p_studio_id uuid, p_segments jsonb, p_actor_id uuid, p_expected_request_ids uuid[]','7ad0910c5673223c64e6b4a08ab7d755'),
+('reschedule_joint_service','p_studio_id uuid, p_service_line_id uuid, p_staff_id uuid, p_starts_at timestamp with time zone, p_actor_id uuid','dd8695ae09fecf01a8933c5c1110cc80')
+ ) AS expected(function_name,identity_args,expected_hash) LOOP
+    SELECT md5(pg_get_functiondef(p.oid)) INTO v_hash FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='public' AND p.proname=v.function_name AND pg_get_function_identity_arguments(p.oid)=v.identity_args;
+    IF v_hash IS DISTINCT FROM v.expected_hash THEN RAISE EXCEPTION 'P0 rollback definition drift: %',v.function_name; END IF;
+ END LOOP;
+END
+$p0_rollback_guard$;
 DO $$ BEGIN IF EXISTS (SELECT 1 FROM public.appointments WHERE schedule_mode IS NOT NULL) THEN RAISE EXCEPTION 'P0 rollback requires review: explicit schedule modes already persisted'; END IF; END $$;
 CREATE OR REPLACE FUNCTION public.confirm_paid_joint_booking(p_request_id uuid, p_stripe_payment_intent_id text)
  RETURNS uuid
