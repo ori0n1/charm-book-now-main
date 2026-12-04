@@ -65,6 +65,7 @@ test('sitemap includes approved articles and only eligible published studios', a
     { id: '11111111-1111-4111-8111-111111111111', slug: 'studio-sintetico-publicado', updated_at: '2026-11-19T12:00:00Z' },
     { id: 'e2663064-7774-41c5-95cb-e5e6afc4fab4', slug: 'bellza-qa-e2663064', updated_at: '2026-11-19T12:00:00Z' },
     { id: '22222222-2222-4222-8222-222222222222', slug: 'bellza-studio-demo', updated_at: '2026-11-19T12:00:00Z' },
+    { id: '33333333-3333-4333-8333-333333333333', slug: '$slug', updated_at: '2026-11-19T12:00:00Z' },
   ];
   const response = await Route.server.handlers.GET();
   const xml = await response.text();
@@ -76,6 +77,17 @@ test('sitemap includes approved articles and only eligible published studios', a
   assert.ok(!xml.includes('bellza-qa-e2663064'));
   assert.ok(!xml.includes('bellza-studio-demo'));
   assert.ok(!xml.includes('<loc>https://bellza.pt/admin'));
+  assert.ok(!xml.includes('$slug'));
+  const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+  assert.equal(locs.length, 20);
+  assert.equal(new Set(locs).size, 20);
+  for (const loc of locs) {
+    assert.equal(new URL(loc).origin, 'https://bellza.pt');
+    assert.equal(new URL(loc).search, '');
+  }
+  assert.ok(locs.includes('https://bellza.pt/'));
+  assert.ok(locs.includes('https://bellza.pt/blog'));
+  assert.match(readFileSync(resolve(project, 'public/robots.txt'), 'utf8'), /^Sitemap: https:\/\/bellza\.pt\/sitemap\.xml$/m);
 });
 
 test('sitemap removes a studio after it leaves the public view', async () => {

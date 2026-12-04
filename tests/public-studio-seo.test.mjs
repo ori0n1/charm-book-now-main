@@ -62,3 +62,11 @@ test('demo and unavailable studios are not indexable', () => {
   const unavailable = Route.head({ loaderData: null, params: { slug: 'indisponivel' } });
   assert.ok(unavailable.meta.some((meta) => meta.name === 'robots' && meta.content === 'noindex,follow'));
 });
+
+test('route loader rejects malformed or missing studio slugs with notFound, and accepts case normalization', async () => {
+  globalThis.__bellzaStudio = studio;
+  await assert.rejects(Route.loader({ params: { slug: '$slug' } }), /not found/);
+  assert.equal(await Route.loader({ params: { slug: 'BARBEARIA-SINTETICA' } }), studio);
+  globalThis.__bellzaStudio = null;
+  await assert.rejects(Route.loader({ params: { slug: 'barbearia-ausente' } }), /not found/);
+});

@@ -27,7 +27,9 @@ function studioDescription(
 
 export const Route = createFileRoute("/s/$slug")({
   loader: async ({ params }) => {
-    const studio = await getPublicStudioSeo({ data: { slug: params.slug } });
+    const slug = params.slug.trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) throw notFound();
+    const studio = await getPublicStudioSeo({ data: { slug } });
     if (!studio) throw notFound();
     return studio;
   },

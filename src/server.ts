@@ -8,6 +8,7 @@ import {
   isSensitivePublicPath,
   withCspReportOnly,
 } from "./lib/http-security";
+import { getPublicHtmlCanonical } from "./lib/public-html-canonical";
 import { SUPABASE_AUTH_COOKIE_NAME } from "./integrations/supabase/auth-config";
 
 type ServerEntry = {
@@ -85,12 +86,6 @@ function isPrivateIndexingPath(pathname: string): boolean {
   );
 }
 
-function canonicalUrlForRequest(request: Request): string {
-  const url = new URL(request.url);
-  const pathname = url.pathname !== "/" ? url.pathname.replace(/\/+$/, "") : "/";
-  return `https://bellza.pt${pathname}`;
-}
-
 function withSeoHeaders(request: Request, response: Response): Response {
   const url = new URL(request.url);
   const headers = new Headers(response.headers);
@@ -99,11 +94,9 @@ function withSeoHeaders(request: Request, response: Response): Response {
 
   if (isPrivate || isSandbox) {
     headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-  } else if (
-    (request.method === "GET" || request.method === "HEAD") &&
-    (headers.get("content-type") ?? "").includes("text/html")
-  ) {
-    headers.set("Link", `<${canonicalUrlForRequest(request)}>; rel="canonical"`);
+  } else {
+    const canonical = getPublicHtmlCanonical(request, response);
+    if (canonical) headers.set("Link", `<${canonical}>; rel="canonical"`);
   }
 
   return new Response(response.body, {

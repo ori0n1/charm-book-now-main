@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, BookOpenText, Search, Sparkles } from "lucide-react";
+import { BookOpenText, Search, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 import { BlogCard } from "@/components/blog/blog-card";
 import { LandingFooter } from "@/components/landing/landing-footer";
@@ -51,7 +51,6 @@ export const Route = createFileRoute("/blog/")({
 function BlogIndexPage() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("Todos");
-  const [visible, setVisible] = useState(6);
 
   const filteredArticles = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -85,7 +84,6 @@ function BlogIndexPage() {
     });
   }, [category, query]);
 
-  const visibleArticles = filteredArticles.slice(0, visible);
 
   return (
     <div className="public-shell public-site-theme public-landing-theme min-h-screen overflow-x-hidden">
@@ -120,7 +118,6 @@ function BlogIndexPage() {
                   value={query}
                   onChange={(event) => {
                     setQuery(event.target.value);
-                    setVisible(6);
                   }}
                   placeholder="Pesquisar por agenda, clientes, marketing..."
                   className="public-input h-12 w-full pl-11 pr-4 text-sm font-medium"
@@ -133,7 +130,6 @@ function BlogIndexPage() {
                     type="button"
                     onClick={() => {
                       setCategory(item);
-                      setVisible(6);
                     }}
                     className={`shrink-0 px-4 text-xs transition ${
                       category === item
@@ -177,26 +173,12 @@ function BlogIndexPage() {
             </p>
           </div>
 
-          {visibleArticles.length > 0 ? (
-            <>
-              <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-                {visibleArticles.map((article) => (
-                  <BlogCard key={article.slug} article={article} />
-                ))}
-              </div>
-              {visible < filteredArticles.length && (
-                <div className="mt-8 flex justify-center">
-                  <button
-                    type="button"
-                    onClick={() => setVisible((current) => current + 6)}
-                    className="public-btn-primary h-12 px-6"
-                  >
-                    Carregar mais artigos
-                    <ArrowRight className="size-4" aria-hidden="true" />
-                  </button>
-                </div>
-              )}
-            </>
+          {filteredArticles.length > 0 ? (
+            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {filteredArticles.map((article) => (
+                <BlogCard key={article.slug} article={article} />
+              ))}
+            </div>
           ) : (
             <div className="public-card border-dashed p-8 text-center">
               <h2 className="text-xl font-semibold">Nenhum artigo encontrado</h2>
