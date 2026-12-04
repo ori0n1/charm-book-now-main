@@ -12,6 +12,21 @@ export function hasJointProfessionals(lines: JointAgendaServiceLine[]) {
   return new Set(lines.map((line) => line.staff?.id).filter(Boolean)).size > 1;
 }
 
+/** Explicit new mode is authoritative. Historical records without a mode are
+ * labelled simultaneous only when different professionals actually overlap. */
+export function isSimultaneousSchedule(lines:readonly JointAgendaServiceLine[],
+  mode?: "sequential"|"simultaneous"|null):boolean {
+  if(mode==="sequential") return false;
+  if(mode==="simultaneous") return hasJointProfessionals([...lines]);
+  for (let i=0;i<lines.length;i++) for(let j=i+1;j<lines.length;j++) {
+    const a=lines[i],b=lines[j];
+    if (a.staff?.id && b.staff?.id && a.staff.id!==b.staff.id &&
+      Date.parse(a.starts_at??"")<Date.parse(b.ends_at??"") &&
+      Date.parse(b.starts_at??"")<Date.parse(a.ends_at??"")) return true;
+  }
+  return false;
+}
+
 export function visibleServiceLinesForAgenda<T extends JointAgendaServiceLine>(
   lines: T[],
   dateKey: string,

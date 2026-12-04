@@ -130,7 +130,7 @@ import {
 import { ProfessionalTimeline } from "@/components/agenda/professional-timeline";
 import {
   describeJointColleagues,
-  hasJointProfessionals,
+  isSimultaneousSchedule,
   visibleServiceLinesForAgenda,
 } from "@/components/agenda/joint-service-presentation";
 import type {
@@ -171,6 +171,7 @@ import {
 import { resolveScopedNotificationEntity } from "@/lib/notification-deep-link";
 import {
   buildManualServiceSegments,
+  assignedScheduleDuration,
   filterAndSortManualAppointmentServices,
   isManualAppointmentServiceAllowed,
   manualAppointmentStaffForService,
@@ -209,6 +210,7 @@ type Appt = {
   notes: string | null;
   is_manual_fit?: boolean;
   duration_overridden?: boolean;
+  schedule_mode?: "sequential"|"simultaneous"|null;
   clients: {
     id: string;
     name: string;
@@ -945,7 +947,7 @@ function AgendaPage() {
       const canSeeSensitive = canViewSensitiveAppointment(appointment, studio);
       const canSeeBasic = canSeeSensitive || canStaffViewBasicDetails;
       const allServiceSegments = getAppointmentServiceSegments(appointment);
-      const jointBooking = hasJointProfessionals(allServiceSegments);
+      const jointBooking = isSimultaneousSchedule(allServiceSegments,appointment.schedule_mode);
       const base = {
         id: appointment.id,
         staffId: appointment.staff?.id ?? "unassigned",
@@ -2163,6 +2165,7 @@ function AgendaPage() {
                 serviceName: appointmentServiceLabel(timelineDetailAppt),
                 professionalName: appointmentProfessionalLabel(timelineDetailAppt),
                 jointBooking: isJointBooking,
+                simultaneousSchedule: isSimultaneousSchedule(serviceSegments,timelineDetailAppt.schedule_mode),
                 serviceLevelActions: hasJointServiceState,
                 serviceAssignments: serviceSegments.map((line) => ({
                    serviceId: line.id,
@@ -2988,6 +2991,7 @@ function NewAppointmentModal({
   const [withoutClient, setWithoutClient] = useState(false);
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [appliedDurations, setAppliedDurations] = useState<Record<string, number>>({});
+  const [scheduleMode,setScheduleMode] = useState<"sequential"|"simultaneous">("sequential");
   const [durationDrafts, setDurationDrafts] = useState<Record<string, string>>({});
   const [durationHints, setDurationHints] = useState<Record<string, { available: number; original: number }>>({});
   const [checkingDurations, setCheckingDurations] = useState(false);
@@ -3047,17 +3051,20 @@ function NewAppointmentModal({
   const chosenServices = selectedServiceIds
     .map((serviceId) => selectableServices.find((service) => service.id === serviceId))
     .filter((service): service is StudioService => Boolean(service));
+  const canChooseSimultaneous=creationMode==="standard" &&
+    new Set(chosenServices.map(service=>serviceStaffById[service.id]).filter(Boolean)).size>1;
+  const actualScheduleMode=canChooseSimultaneous?scheduleMode:"sequential";
   const serviceAssignments: ManualServiceAssignment[] = chosenServices.map((service) => ({
     serviceId: service.id,
     staffId: serviceStaffById[service.id] ?? "",
+    ...(actualScheduleMode==="simultaneous"?{scheduleMode:"simultaneous" as const}:{}),
     ...(appliedDurations[service.id] !== undefined
       ? { durationMin: appliedDurations[service.id] }
       : {}),
   }));
-  const totalServiceDuration = chosenServices.reduce(
-    (total, service) => total + (appliedDurations[service.id] ?? service.duration_min),
-    0,
-  );
+  const totalServiceDuration = assignedScheduleDuration(chosenServices.map(service=>({
+    staffId:serviceStaffById[service.id]??"",durationMin:appliedDurations[service.id]??service.duration_min,
+  })),actualScheduleMode);
   const totalServicePrice = chosenServices.reduce((total, service) => total + service.price, 0);
 
   useEffect(() => {
@@ -3189,13 +3196,17 @@ function NewAppointmentModal({
         ),
       );
       const preview = mergeSchedulePreviews(previews, startsAt, totalServiceDuration);
+      if (actualScheduleMode==="simultaneous" &&
+        (preview.hardBlocked||preview.hasConflict||!preview.withinAvailability)) {
+        throw new Error("Atendimento simultâneo indisponível neste horário. Escolha outro horário ou profissional.");
+      }
       const canReplaceUnpaidHold = ownerCanOverridePaymentHold && preview.paymentHolds.length > 0;
       const canOverrideBlockedSlot = canOverrideScheduleBlocks && preview.staffAvailable &&
         (preview.paymentHolds.length === 0 || ownerCanOverridePaymentHold) && preview.hardBlocked;
-      const useManualFit = creationMode === "fit" ||
+      const useManualFit = actualScheduleMode!=="simultaneous" && (creationMode === "fit" ||
         (canOverrideScheduleBlocks && preview.staffAvailable &&
           (preview.paymentHolds.length === 0 || ownerCanOverridePaymentHold) &&
-          (preview.hardBlocked || preview.hasConflict || !preview.withinAvailability));
+          (preview.hardBlocked || preview.hasConflict || !preview.withinAvailability)));
       let appointmentId: string;
       if (withoutClient && !useManualFit) {
         if (preview.hardBlocked || preview.hasConflict) throw new Error("Este horário já não está disponível.");
@@ -3519,6 +3530,16 @@ function NewAppointmentModal({
               )}
             </div>
           </ModalField>
+          {canChooseSimultaneous && <ModalField label="Tipo de atendimento">
+            <Select value={actualScheduleMode} onValueChange={value=>setScheduleMode(value as "sequential"|"simultaneous")}>
+              <SelectTrigger className={selectTriggerCls}><SelectValue /></SelectTrigger>
+              <SelectContent className={modalSelectContentCls}>
+                <SelectItem value="sequential">Sequencial</SelectItem>
+                <SelectItem value="simultaneous">Simultâneo</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="mt-1 text-xs text-muted-foreground">Simultâneo: cada profissional fica ocupada apenas pelos seus serviços. A duração total é calculada automaticamente.</p>
+          </ModalField>}
           {chosenServices.length > 0 && (
             <ModalField label="Profissional por serviço *">
               <div className="space-y-2 rounded-xl border border-border bg-background/70 p-2">
@@ -3755,8 +3776,10 @@ function EditAppointmentModal({ studioId, studioTimezone, staffId, appt, receive
   const originalLines = appt.appointment_services ?? [];
   const originalLineMinutes = originalLines.length === 1 ? originalDuration :
     originalLines.reduce((sum, line) => sum + Number(line.duration_min ?? 0), 0);
-  const totalDuration = originalDuration +
-    assignments.reduce((sum, item) => sum + lineDuration(item), 0) - originalLineMinutes;
+  const simultaneousEdit = appt.schedule_mode==="simultaneous";
+  const totalDuration = simultaneousEdit
+    ? assignedScheduleDuration(assignments.map(item=>({staffId:item.staffId,durationMin:lineDuration(item)})),"simultaneous")
+    : originalDuration + assignments.reduce((sum,item)=>sum+lineDuration(item),0)-originalLineMinutes;
   const draftKey = JSON.stringify({ date, time, price, notes, assignments, durationDrafts, manualFitChoice });
   useEffect(() => setConfirmFinancialChange(false), [draftKey]);
 
@@ -3771,6 +3794,7 @@ function EditAppointmentModal({ studioId, studioTimezone, staffId, appt, receive
   }, [date, time, totalDuration]);
 
   function applyTotalDuration(value: string) {
+    if (simultaneousEdit) return;
     setTotalDurationDraft(value);
     const minutes = Number(value);
     if (!Number.isInteger(minutes) || minutes < 5 || minutes > maxDuration || !assignments.length) return;
@@ -3854,12 +3878,15 @@ function EditAppointmentModal({ studioId, studioTimezone, staffId, appt, receive
     setDurationHints({});
     void (async () => {
       const { startsAt } = await resolveDateTime({ data: { studioId, date, time } });
-      let cursor = new Date(startsAt).getTime();
+      const base=Date.parse(startsAt);
+      let cursor=base;
+      const staffCursors=new Map<string,number>();
       const hints: Record<string, { available: number; original: number }> = {};
       for (const item of assignments) {
         const original = services.find((service) => service.id === item.serviceId)?.duration_min;
         const existingLine = appt.appointment_services?.find((line) => line.id === item.lineId);
         if (!original) continue;
+        if (simultaneousEdit) cursor=staffCursors.get(item.staffId)??base;
         const segmentStart = new Date(cursor).toISOString();
         const available = await findClearDuration(original, (durationMin) => previewSchedule({
           data: { studioId, staffId: item.staffId, startsAt: segmentStart,
@@ -3868,6 +3895,7 @@ function EditAppointmentModal({ studioId, studioTimezone, staffId, appt, receive
         hints[item.lineId] = { available, original };
         cursor += (item.durationMin ?? (existingLine?.services?.id === item.serviceId
           ? existingLine?.duration_min ?? original : original)) * 60_000;
+        if(simultaneousEdit)staffCursors.set(item.staffId,cursor);
       }
       if (!cancelled) setDurationHints(hints);
     })().catch(() => { if (!cancelled) setDurationHints({}); });
@@ -4051,7 +4079,7 @@ function EditAppointmentModal({ studioId, studioTimezone, staffId, appt, receive
         {protectedFullEdit && !hasActiveReceipt && <div role="status" className="space-y-1 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
           <p className="font-bold">Compare antes de guardar</p>
           <p>Antes: {appt.appointment_services?.map((line) => line.services?.name ?? "Serviço").join(" + ")} · {appt.staff?.name ?? "Profissional"} · {getStudioDateKey(appt.starts_at, studioTimezone)} às {formatStudioTime(appt.starts_at, studioTimezone)} · {appointmentDurationMinutes(appt)} min · {formatEUR(appt.total_price)}</p>
-          <p>Depois: {assignments.map((item) => services.find((service) => service.id === item.serviceId)?.name ?? "Serviço").join(" + ")} · {staffList.find((person) => person.id === assignments[0]?.staffId)?.name ?? appt.staff?.name ?? "Profissional"} · {date} às {time} · {assignments.reduce((sum, item) => sum + Number(durationDrafts[item.lineId] ?? (appt.appointment_services?.find((line) => line.id === item.lineId)?.services?.id === item.serviceId ? appt.appointment_services?.find((line) => line.id === item.lineId)?.duration_min : undefined) ?? services.find((service) => service.id === item.serviceId)?.duration_min ?? 0), 0)} min · {formatEUR(Number(price.replace(",", ".")) || 0)}</p>
+          <p>Depois: {assignments.map((item) => services.find((service) => service.id === item.serviceId)?.name ?? "Serviço").join(" + ")} · {staffList.find((person) => person.id === assignments[0]?.staffId)?.name ?? appt.staff?.name ?? "Profissional"} · {date} às {time} · {totalDuration} min · {formatEUR(Number(price.replace(",", ".")) || 0)}</p>
           <p>O serviço, o profissional e o valor serão confirmados antes de guardar.</p>
           {confirmFinancialChange && <p className="font-semibold text-amber-800 dark:text-amber-200">Confirme a alteração financeira no botão abaixo.</p>}
         </div>}
@@ -4066,12 +4094,12 @@ function EditAppointmentModal({ studioId, studioTimezone, staffId, appt, receive
           <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Horário e duração da marcação</p>
           <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
             <ModalField label="Data de término *">
-              <PremiumDatePicker value={endDate} onChange={(value) => {
+              <PremiumDatePicker value={endDate} disabled={simultaneousEdit} onChange={(value) => {
                 setEndTouched(true); setEndDate(value); applyEnd(value, endTime);
               }} className={datePickerCls} portalLayer="modal" />
             </ModalField>
             <ModalField label="Hora de término *">
-              <input type="time" value={endTime} onChange={(event) => {
+              <input type="time" value={endTime} readOnly={simultaneousEdit} onChange={(event) => {
                 setEndTouched(true); setEndTime(event.target.value); applyEnd(endDate, event.target.value);
               }} className={timeCls} />
             </ModalField>
@@ -4079,11 +4107,12 @@ function EditAppointmentModal({ studioId, studioTimezone, staffId, appt, receive
           <ModalField label="Duração total desta marcação">
             <div className="relative">
               <input aria-label="Duração total desta marcação em minutos" type="number" min={5}
-                max={maxDuration} step={1} value={totalDurationDraft}
+                max={maxDuration} step={1} value={totalDurationDraft} readOnly={simultaneousEdit}
                 onChange={(event) => applyTotalDuration(event.target.value)}
                 className={`${inputCls} pr-14`} />
               <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground">min</span>
             </div>
+            {simultaneousEdit && <p className="mt-1 text-xs text-muted-foreground">Duração automática pela profissional que termina por último.</p>}
             {assignments.length === 1 && (() => {
               const service = services.find((item) => item.id === assignments[0]?.serviceId);
               return service && service.duration_min !== totalDuration
@@ -4265,15 +4294,19 @@ function RescheduleModal({
         onSaved();
         return;
       }
-      const preview = await previewSchedule({
-        data: {
-          studioId,
-          staffId: appt.staff.id,
-          startsAt,
-          durationMin,
-          ignoreAppointmentIds: [appt.id],
-        },
-      });
+      // When moving the parent, preview each stored participation interval.
+      // Do not reserve the entire parent envelope for the primary professional.
+      const explicitSegments = getAppointmentServiceSegments(appt);
+      const parentDelta=Date.parse(startsAt)-Date.parse(appt.starts_at);
+      const preview = explicitSegments.length
+        ? mergeSchedulePreviews(await Promise.all(explicitSegments.map(line=>previewSchedule({
+            data:{studioId,staffId:line.staff!.id,
+              startsAt:new Date(Date.parse(line.starts_at!)+parentDelta).toISOString(),
+              durationMin:Math.round((Date.parse(line.ends_at!)-Date.parse(line.starts_at!))/60_000),
+              ignoreAppointmentIds:[appt.id]},
+          }))),startsAt,durationMin)
+        : await previewSchedule({data:{studioId,staffId:appt.staff.id,startsAt,durationMin,
+            ignoreAppointmentIds:[appt.id]} });
       if (!preview.staffAvailable || preview.paymentHolds.length > 0 ||
         (preview.hardBlocked && !canOverrideAvailability)) {
         setConflictPreview(preview);

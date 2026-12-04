@@ -855,7 +855,7 @@ async function loadAgendaAppointments(admin: any, studioId: string) {
     const { data, error } = await admin
       .from("appointments")
       .select(
-        "id,public_token,starts_at,ends_at,status,attendance_resolved_at,total_price,total_duration_min,studio_commission_percent_snapshot,notes,is_manual_fit,duration_overridden,clients:clients!appointments_client_same_studio(id,name,phone,auth_user_id,avatar_url,date_of_birth),staff:staff!appointments_staff_same_studio(id,name,commission_percent,deposit_recipient,deposit_professional_percent),appointment_services(id,price,duration_min,position,starts_at,ends_at,service_state,potential_refund_cents,professional_commission_percent_snapshot,staff:staff!appointment_services_staff_id_fkey(id,name),studio_commission_percent_snapshot,services(id,name,commission_percent,deposit_recipient,deposit_professional_percent))",
+        "id,public_token,starts_at,ends_at,status,attendance_resolved_at,total_price,total_duration_min,studio_commission_percent_snapshot,notes,is_manual_fit,duration_overridden,schedule_mode,clients:clients!appointments_client_same_studio(id,name,phone,auth_user_id,avatar_url,date_of_birth),staff:staff!appointments_staff_same_studio(id,name,commission_percent,deposit_recipient,deposit_professional_percent),appointment_services(id,price,duration_min,position,starts_at,ends_at,service_state,potential_refund_cents,professional_commission_percent_snapshot,staff:staff!appointment_services_staff_id_fkey(id,name),studio_commission_percent_snapshot,services(id,name,commission_percent,deposit_recipient,deposit_professional_percent))",
       )
       .eq("studio_id", studioId)
       .order("starts_at", { ascending: true })

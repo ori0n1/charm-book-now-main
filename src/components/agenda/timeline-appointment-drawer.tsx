@@ -44,6 +44,7 @@ export type TimelineDrawerDetails = {
   serviceName: string;
   professionalName: string;
   jointBooking?: boolean;
+  simultaneousSchedule?: boolean;
   serviceLevelActions?: boolean;
   serviceAssignments?: Array<{
     serviceId?: string;
@@ -557,7 +558,7 @@ export function TimelineAppointmentDrawer({
           {details.serviceAssignments && details.serviceAssignments.length > 0 && (
             <div className="mt-3 rounded-2xl border border-border/70 px-3.5 py-3">
               <p className="text-[9px] font-black uppercase tracking-[0.16em] text-muted-foreground">
-                {details.jointBooking ? "Atendimento conjunto" : "Serviços e profissionais"}
+                {details.jointBooking && details.simultaneousSchedule !== false ? "Atendimento conjunto" : "Serviços e profissionais"}
               </p>
               {details.jointBooking ? (
                 <div className="mt-2 space-y-3">
