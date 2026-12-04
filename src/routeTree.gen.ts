@@ -10,6 +10,9 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as TermosRouteImport } from './routes/termos'
+import { Route as SoftwareSaloesBelezaRouteImport } from './routes/software-saloes-beleza'
+import { Route as SoftwareEsteticaRouteImport } from './routes/software-estetica'
+import { Route as SoftwareBarbeariasRouteImport } from './routes/software-barbearias'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as RssDotxmlRouteImport } from './routes/rss[.]xml'
@@ -67,6 +70,21 @@ import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/publi
 const TermosRoute = TermosRouteImport.update({
   id: '/termos',
   path: '/termos',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SoftwareSaloesBelezaRoute = SoftwareSaloesBelezaRouteImport.update({
+  id: '/software-saloes-beleza',
+  path: '/software-saloes-beleza',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SoftwareEsteticaRoute = SoftwareEsteticaRouteImport.update({
+  id: '/software-estetica',
+  path: '/software-estetica',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SoftwareBarbeariasRoute = SoftwareBarbeariasRouteImport.update({
+  id: '/software-barbearias',
+  path: '/software-barbearias',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
@@ -372,6 +390,9 @@ export interface FileRoutesByFullPath {
   '/rss.xml': typeof RssDotxmlRoute
   '/signup': typeof SignupRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/software-barbearias': typeof SoftwareBarbeariasRoute
+  '/software-estetica': typeof SoftwareEsteticaRoute
+  '/software-saloes-beleza': typeof SoftwareSaloesBelezaRoute
   '/termos': typeof TermosRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
   '/onboarding': typeof AuthenticatedOnboardingRoute
@@ -426,6 +447,9 @@ export interface FileRoutesByTo {
   '/rss.xml': typeof RssDotxmlRoute
   '/signup': typeof SignupRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/software-barbearias': typeof SoftwareBarbeariasRoute
+  '/software-estetica': typeof SoftwareEsteticaRoute
+  '/software-saloes-beleza': typeof SoftwareSaloesBelezaRoute
   '/termos': typeof TermosRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/api/create-checkout-session': typeof ApiCreateCheckoutSessionRoute
@@ -482,6 +506,9 @@ export interface FileRoutesById {
   '/rss.xml': typeof RssDotxmlRoute
   '/signup': typeof SignupRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/software-barbearias': typeof SoftwareBarbeariasRoute
+  '/software-estetica': typeof SoftwareEsteticaRoute
+  '/software-saloes-beleza': typeof SoftwareSaloesBelezaRoute
   '/termos': typeof TermosRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteWithChildren
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
@@ -539,6 +566,9 @@ export interface FileRouteTypes {
     | '/rss.xml'
     | '/signup'
     | '/sitemap.xml'
+    | '/software-barbearias'
+    | '/software-estetica'
+    | '/software-saloes-beleza'
     | '/termos'
     | '/admin'
     | '/onboarding'
@@ -593,6 +623,9 @@ export interface FileRouteTypes {
     | '/rss.xml'
     | '/signup'
     | '/sitemap.xml'
+    | '/software-barbearias'
+    | '/software-estetica'
+    | '/software-saloes-beleza'
     | '/termos'
     | '/onboarding'
     | '/api/create-checkout-session'
@@ -648,6 +681,9 @@ export interface FileRouteTypes {
     | '/rss.xml'
     | '/signup'
     | '/sitemap.xml'
+    | '/software-barbearias'
+    | '/software-estetica'
+    | '/software-saloes-beleza'
     | '/termos'
     | '/_authenticated/admin'
     | '/_authenticated/onboarding'
@@ -705,6 +741,9 @@ export interface RootRouteChildren {
   RssDotxmlRoute: typeof RssDotxmlRoute
   SignupRoute: typeof SignupRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  SoftwareBarbeariasRoute: typeof SoftwareBarbeariasRoute
+  SoftwareEsteticaRoute: typeof SoftwareEsteticaRoute
+  SoftwareSaloesBelezaRoute: typeof SoftwareSaloesBelezaRoute
   TermosRoute: typeof TermosRoute
   ApiCreateCheckoutSessionRoute: typeof ApiCreateCheckoutSessionRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
@@ -726,6 +765,27 @@ declare module '@tanstack/react-router' {
       path: '/termos'
       fullPath: '/termos'
       preLoaderRoute: typeof TermosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/software-saloes-beleza': {
+      id: '/software-saloes-beleza'
+      path: '/software-saloes-beleza'
+      fullPath: '/software-saloes-beleza'
+      preLoaderRoute: typeof SoftwareSaloesBelezaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/software-estetica': {
+      id: '/software-estetica'
+      path: '/software-estetica'
+      fullPath: '/software-estetica'
+      preLoaderRoute: typeof SoftwareEsteticaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/software-barbearias': {
+      id: '/software-barbearias'
+      path: '/software-barbearias'
+      fullPath: '/software-barbearias'
+      preLoaderRoute: typeof SoftwareBarbeariasRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sitemap.xml': {
@@ -1202,6 +1262,9 @@ const rootRouteChildren: RootRouteChildren = {
   RssDotxmlRoute: RssDotxmlRoute,
   SignupRoute: SignupRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  SoftwareBarbeariasRoute: SoftwareBarbeariasRoute,
+  SoftwareEsteticaRoute: SoftwareEsteticaRoute,
+  SoftwareSaloesBelezaRoute: SoftwareSaloesBelezaRoute,
   TermosRoute: TermosRoute,
   ApiCreateCheckoutSessionRoute: ApiCreateCheckoutSessionRoute,
   AuthCallbackRoute: AuthCallbackRoute,

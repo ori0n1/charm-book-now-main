@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { LandingFooter } from "@/components/landing/landing-footer";
 import { LandingHeader } from "@/components/landing/landing-header";
+import { SegmentLinks } from "@/components/landing/segment-links";
 import { ProductDemo, ProductStoryCarousel } from "@/components/landing/product-demo";
 import {
   PlanComparison,
@@ -318,6 +319,8 @@ function LandingPage() {
         </section>
 
         <ProductShowcase />
+
+        <SegmentLinks />
 
         <section id="funcionalidades" className="public-benefits-section scroll-mt-28 py-14 sm:py-20">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">

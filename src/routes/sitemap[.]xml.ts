@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
 import { BLOG_BASE_URL, blogArticles, escapeXml } from "@/lib/blog";
 import { isExcludedFromSearchIndex } from "@/lib/qa-public-visibility";
+import { SEGMENT_GROWTH } from "../lib/segment-growth";
 
 type SitemapUrl = {
   loc: string;
@@ -19,6 +20,7 @@ type PublicStudioRow = {
 const STATIC_URLS: SitemapUrl[] = [
   { loc: "/", changefreq: "weekly", priority: "1.0" },
   { loc: "/blog", changefreq: "weekly", priority: "0.8" },
+  ...SEGMENT_GROWTH.map((segment): SitemapUrl => ({ loc: segment.path, changefreq: "monthly", priority: "0.8" })),
   { loc: "/contacto", changefreq: "monthly", priority: "0.5" },
   { loc: "/privacidade", changefreq: "yearly", priority: "0.3" },
   { loc: "/cookies", changefreq: "yearly", priority: "0.3" },

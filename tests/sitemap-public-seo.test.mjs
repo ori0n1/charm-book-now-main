@@ -73,6 +73,7 @@ test('sitemap includes approved articles and only eligible published studios', a
   assert.equal(globalThis.__bellzaSitemapQuery.table, 'public_studios');
   assert.deepEqual(globalThis.__bellzaSitemapQuery.filters, [['is_active', true]]);
   for (const slug of slugs) assert.ok(xml.includes(`<loc>https://bellza.pt/blog/${slug}</loc>`), slug);
+  for (const path of ['software-saloes-beleza', 'software-barbearias', 'software-estetica']) assert.equal(xml.split(`<loc>https://bellza.pt/${path}</loc>`).length, 2);
   assert.ok(xml.includes('<loc>https://bellza.pt/s/studio-sintetico-publicado</loc>'));
   assert.ok(!xml.includes('bellza-qa-e2663064'));
   assert.ok(!xml.includes('bellza-studio-demo'));

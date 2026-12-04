@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { BlogCard } from "@/components/blog/blog-card";
 import { LandingFooter } from "@/components/landing/landing-footer";
 import { LandingHeader } from "@/components/landing/landing-header";
+import { SegmentLinks } from "@/components/landing/segment-links";
 import { APP_BRAND } from "@/lib/app-brand";
 import { serializeJsonForHtmlScript } from "@/lib/output-safety";
 import {
@@ -144,6 +145,8 @@ function BlogIndexPage() {
             </div>
           </div>
         </section>
+
+        <SegmentLinks label="Soluções de agenda para diferentes espaços" />
 
         {featuredBlogArticles.length > 0 && (
           <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
