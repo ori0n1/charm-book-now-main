@@ -19,6 +19,10 @@ test('canonical uses the public content URL without campaign query strings or tr
   assert.equal(canonical('/blog/artigo-sintetico?utm_source=fixture'), 'https://bellza.pt/blog/artigo-sintetico');
   assert.equal(canonical('/s/ESTUDIO-SINTETICO'), 'https://bellza.pt/s/estudio-sintetico');
   assert.equal(canonical('/contacto', 200, 'text/html', 'HEAD'), 'https://bellza.pt/contacto');
+  for (const path of ['/software-saloes-beleza', '/software-barbearias', '/software-estetica']) {
+    assert.equal(canonical(path + '?utm_source=fixture'), 'https://bellza.pt' + path);
+    assert.equal(canonical(path, 404), null);
+  }
 });
 
 test('non-content and intentionally unindexed pages have no canonical HTTP hint', () => {

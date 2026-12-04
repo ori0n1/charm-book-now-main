@@ -80,8 +80,8 @@ test('sitemap includes approved articles and only eligible published studios', a
   assert.ok(!xml.includes('<loc>https://bellza.pt/admin'));
   assert.ok(!xml.includes('$slug'));
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-  assert.equal(locs.length, 20);
-  assert.equal(new Set(locs).size, 20);
+  assert.equal(locs.length, 23);
+  assert.equal(new Set(locs).size, 23);
   for (const loc of locs) {
     assert.equal(new URL(loc).origin, 'https://bellza.pt');
     assert.equal(new URL(loc).search, '');

@@ -4,6 +4,7 @@ import { isExcludedFromSearchIndex } from "./qa-public-visibility";
 const PUBLIC_STATIC_PAGES = new Set([
   "/", "/blog", "/contacto", "/privacidade", "/cookies", "/termos",
   "/rgpd", "/politica-cancelamento", "/politica-reembolso",
+  "/software-saloes-beleza", "/software-barbearias", "/software-estetica",
 ]);
 
 export function getPublicHtmlCanonical(request: Request, response: Response): string | null {
