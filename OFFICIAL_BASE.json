@@ -2,9 +2,9 @@
   "schema": 2,
   "worker": "tanstack-start-app",
   "cloudflareAccountId": "5c4cb61495df81feda4da7d1098e098e",
-  "deploymentId": "1e7db704-0fe2-4f38-8618-4539a3b4ea3b",
-  "cloudflareVersionId": "fb5eaa6c-50b4-4746-8144-e26505a38ca9",
-  "sourceCommit": "9894ac3579722b17b718c92dac15402f612e3e9a",
+  "deploymentId": "330220d3-1f8a-427e-8d56-9d6fda97914a",
+  "cloudflareVersionId": "b8c85643-c866-4f89-a921-cd101ceb630f",
+  "sourceCommit": "aa5a5efed785fce51147c52b23f2f9284b3dd306",
   "agendaGroupedCardsRelease": {
     "publishedOn": "2026-12-04",
     "activatedAt": "2026-12-04T20:46:22.524653Z",
@@ -1061,5 +1061,37 @@
     "databaseMigrations": 0,
     "stripeOrPaymentWrites": 0,
     "incidents": 0
+  },
+  "combinedSeoRelease": {
+    "publishedOn": "2026-12-04",
+    "activatedAt": "2026-12-04T23:17:24.807032Z",
+    "trafficPercent": 100,
+    "deploymentId": "330220d3-1f8a-427e-8d56-9d6fda97914a",
+    "versionId": "b8c85643-c866-4f89-a921-cd101ceb630f",
+    "artifactSourceCommit": "aa5a5efed785fce51147c52b23f2f9284b3dd306",
+    "artifactFileCount": 466,
+    "artifactManifestSha256": "ac65e716e2b5de5a0091a6b0043241ce6c2bcd2c96ef7be1b6480d61501cf85a",
+    "artifactArchiveSha256": "5e1970ccd8ae0823f109988bbb0b2dc06c38072e34169562ead01c6a212f4523",
+    "artifactConfigSha256": "cc8af1ea8e4ca14d9e44f27d8cdb0c8d037ed21cae85aa84086c65c7b4b42634",
+    "scriptEtag": "ff4c4f8ee5eca9e6c083953c21c6323dc46a4dd69ef79b9f3974d9c32ecf2985",
+    "workerModulesByteEqual": 233,
+    "headersByteEqual": true,
+    "clientAssetsByteEqual": 217,
+    "clientAssetsVerified": 218,
+    "clientRobotsNote": "Cloudflare managed prefix; exact normalized candidate suffix.",
+    "bindings": 53,
+    "secretNamesAndTypes": 24,
+    "crons": [
+      "* * * * *",
+      "*/10 * * * *"
+    ],
+    "domains": [
+      "bellza.pt",
+      "www.bellza.pt"
+    ],
+    "databaseMigrations": 0,
+    "rollbackVersionId": "fb5eaa6c-50b4-4746-8144-e26505a38ca9",
+    "gate": "Validated source and 466 file artifact manifest; strict Wrangler4.91 dry-run 233 modules exact, remote 233 JS and _headers exact, 53 bindings equal; 218 targeted assets verified at 0% and nine public routes + protected agenda smoke before separately approved activation.",
+    "postReleaseSmoke": "14 normal live GETs passed at 23:17:41Z: 3 SEO routes indexable, canonical, single H1, structured data and signup link, sitemap includes all 3 and 29 studio URLs, robots/home/blog/login/signup 200, protected agenda307, 4 exact asset bytes. Dashboard initial 19 invocations and 0 worker errors, includes targeted checks. No production test bookings."
   }
 }
