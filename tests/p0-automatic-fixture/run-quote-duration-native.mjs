@@ -1,0 +1,41 @@
+import pg from '../../tmp/p0/native/node_modules/pg/lib/index.js';
+import path from 'node:path';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import fs from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import {getEffectiveBookingDurations,getJointQuotedStaffDurations} from '../../src/lib/public-booking-duration.ts';
+const dir=await fs.mkdtemp('/tmp/bellza-quote-native-');
+const bin=path.resolve('tmp/p0/native/node_modules/@embedded-postgres/linux-x64/native/bin');
+const run=promisify(execFile);
+await run(bin+'/initdb',['-D',dir+'/data','--auth=trust','-U','postgres','--no-locale']);
+await run(bin+'/pg_ctl',['-D',dir+'/data','-l',dir+'/postgres.log','-o',"-h 127.0.0.1 -k '' -p 54642",'-w','start']);
+const db=new pg.Client({host:'127.0.0.1',port:54642,user:'postgres',database:'postgres'});
+try{
+ await db.connect();
+ await db.query(`
+ create table studios(id uuid primary key,slug text,is_active boolean);
+ create table services(id uuid primary key,studio_id uuid,is_active boolean,price numeric,duration_min integer);
+ create table upsell_offers(id uuid primary key, studio_id uuid,trigger_service_id uuid,offered_service_id uuid,is_active boolean,discounted_price numeric,duration_min integer);
+ create function studio_has_entitlement(uuid,text) returns boolean language sql as $$select case when $2='promotions' then coalesce(nullif(current_setting('qa.promotions',true),''),'on')='on' else true end$$;
+ `);
+ await db.query(await fs.readFile('tests/p0-automatic-fixture/public-booking-quote-functions.sql','utf8'));
+ const sid='10000000-0000-4000-8000-000000000001', a='30000000-0000-4000-8000-000000000001',b='30000000-0000-4000-8000-000000000002',c='30000000-0000-4000-8000-000000000003';
+ await db.query("insert into studios values($1,'qa-synthetic',true)",[sid]);
+ for(const [id,price,duration] of [[a,25,75],[b,60,120],[c,30,45]]) await db.query('insert into services values($1,$2,true,$3,$4)',[id,sid,price,duration]);
+ const quote=async ids=>(await db.query("select quote_public_booking('qa-synthetic',$1) quote",[ids])).rows[0].quote;
+ const makeLanes=(ids,q)=>getJointQuotedStaffDurations([{serviceId:a,staffId:'A'},{serviceId:b,staffId:'B'},{serviceId:c,staffId:'B'}],getEffectiveBookingDurations(ids,q.lines,q.total_duration_min));
+ let q=await quote([a,b,c]);assert.equal(q.total_duration_min,240);assert.equal(q.total_price,115);assert.deepEqual(makeLanes([a,b,c],q),[{staffId:'A',durationMin:75},{staffId:'B',durationMin:165}]);
+ await db.query("insert into upsell_offers values('40000000-0000-4000-8000-000000000001',$1,$2,$3,true,52,10)",[sid,a,b]);
+ q=await quote([a,b,c]);assert.equal(q.total_duration_min,130);assert.equal(q.total_price,107);assert.equal(q.lines[1].is_upsell,true);assert.equal(q.lines[1].duration_min,10);assert.deepEqual(makeLanes([a,b,c],q),[{staffId:'A',durationMin:75},{staffId:'B',durationMin:55}]);
+ console.log('PASS native production quote contract: 75+120+45 normally gives lane165; active offer 10 gives lane55, parent75; quoted price107 preserved');
+ let reversed=await quote([b,a,c]);assert.equal(reversed.total_duration_min,240);assert.equal(reversed.lines[0].duration_min,120);assert.equal(reversed.lines[0].is_upsell,false);
+ assert.equal((await quote([b])).total_duration_min,120);
+ console.log('PASS standalone/reordered normal service 120; offer triggered only by first service');
+ await db.query('update upsell_offers set duration_min=0');q=await quote([a,b,c]);assert.equal(q.total_duration_min,120);assert.deepEqual(makeLanes([a,b,c],q),[{staffId:'A',durationMin:75},{staffId:'B',durationMin:45}]);
+ console.log('PASS explicit zero duration offer respected; no default inflation');
+ await db.query('update upsell_offers set duration_min=null');q=await quote([a,b,c]);assert.equal(q.total_duration_min,240);assert.equal(q.lines[1].duration_min,120);assert.equal(q.lines[1].is_upsell,true);assert.equal(q.lines[1].price,52);
+ await db.query('update upsell_offers set duration_min=10,is_active=false');q=await quote([a,b,c]);assert.equal(q.total_duration_min,240);assert.equal(q.lines[1].duration_min,120);assert.equal(q.lines[1].is_upsell,false);assert.equal(q.lines[1].price,60);
+ await db.query("update upsell_offers set is_active=true; select set_config('qa.promotions','off',false)");q=await quote([a,b,c]);assert.equal(q.total_duration_min,240);assert.equal(q.lines[1].duration_min,120);assert.equal(q.lines[1].is_upsell,false);
+ console.log('PASS absent override retains normal duration and offer price; inactive or ineligible offer falls back to normal duration and price');
+}finally{await db.end();await run(bin+'/pg_ctl',['-D',dir+'/data','-m','fast','-w','stop']);}

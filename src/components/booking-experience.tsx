@@ -88,6 +88,7 @@ import {
   getProtectedPublicBookingQuote,
 } from "@/lib/public-booking.functions";
 import { validateBookingQuote, type BookingQuote } from "@/lib/booking";
+import { getEffectiveBookingDurations, getJointQuotedStaffDurations, getBookingDurationSignature } from "@/lib/public-booking-duration";
 import { calculateDepositCharge, type DepositRule } from "@/lib/deposit-rule";
 import { buildBookingRequestWhatsappUrl } from "@/lib/booking-request";
 import {
@@ -512,6 +513,7 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
   const [date, setDate] = useState<Date | null>(null);
   const [time, setTime] = useState<string | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<AvailableSlot | null>(null);
+  const selectedSlotDurationSignature = useRef<string | null>(null);
   const [extras, setExtras] = useState<Record<string, boolean>>({});
   const [client, setClient] = useState<ClientForm>({ name: "", phone: "", email: "", notes: "" });
   const [contactConsent, setContactConsent] = useState(false);
@@ -663,8 +665,8 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
     selectionRestored.current = true;
     try {
       const params = new URLSearchParams(window.location.search);
-      const raw = params.get(PUBLIC_BOOKING_SELECTION_PARAM) ??
-        sessionStorage.getItem(`bellza.booking.selection.${studio.slug}`);
+      const savedSelection = sessionStorage.getItem(`bellza.booking.selection.${studio.slug}`);
+      const raw = params.get(PUBLIC_BOOKING_SELECTION_PARAM) ?? savedSelection;
       const saved = decodePublicBookingSelection(raw, studio.slug);
       if (!saved) return;
       const restoredServices = saved.serviceIds.map((id) => services.find((item) => item.id === id));
@@ -678,6 +680,8 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
       setStaffByServiceId(saved.staffByServiceId);
       setDate(new Date(saved.dateIso));
       setTime(saved.time);
+      // Only restore the validated duration signature for the exact selection saved before sign-in.
+      if (raw === savedSelection) selectedSlotDurationSignature.current = sessionStorage.getItem(`bellza.booking.duration.${studio.slug}`);
       setSelectedSlot(saved.slot);
       setExtras(saved.extras);
       setStep(4);
@@ -1172,20 +1176,18 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
     setStep(2);
   };
 
-  const jointStaffDurations = useMemo(() => {
-    const totals = new Map<string, number>();
+  const jointAssignments = useMemo(() => {
+    const assignments: { serviceId: string; staffId: string }[] = [];
     for (const item of selectedServices) {
       const staffId = staffByServiceId[item.id];
       if (!staffId) return [];
       const professional = professionals.find((person) => person.id === staffId);
       if (!professional || !professionalCanPerformServices(professional, [item.id])) return [];
-      const dbId = resolveStaffId(professional.id);
-      totals.set(dbId, (totals.get(dbId) ?? 0) + item.durationMin);
+      assignments.push({ serviceId: resolveServiceId(item.id), staffId: resolveStaffId(professional.id) });
     }
-    return [...totals].map(([staffId, durationMin]) => ({ staffId, durationMin }));
+    return assignments;
   }, [selectedServices, staffByServiceId, professionals]);
-  const isJointBooking = !isBookingRequest && jointStaffDurations.length > 1;
-  const jointDurationMin = Math.max(0, ...jointStaffDurations.map((line) => line.durationMin));
+  const isJointBooking = !isBookingRequest && new Set(jointAssignments.map((line) => line.staffId)).size > 1;
 
   async function submitBooking() {
     if (!service || !date || !time || !professional) return;
@@ -1195,6 +1197,10 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
       return;
     }
     if (authLoading) return;
+    if (!currentBookingQuote || !durationSignature || selectedSlotDurationSignature.current !== durationSignature) {
+      toast.message("Confirme novamente o horário e a duração da marcação.");
+      return;
+    }
     if (!user?.id) {
       const selection = encodePublicBookingSelection({
         studioSlug: studio.slug,
@@ -1206,7 +1212,10 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
         slot: selectedSlot,
         extras,
       });
-      try { sessionStorage.setItem(`bellza.booking.selection.${studio.slug}`, selection); } catch { /* optional */ }
+      try {
+        sessionStorage.setItem(`bellza.booking.selection.${studio.slug}`, selection);
+        sessionStorage.setItem(`bellza.booking.duration.${studio.slug}`, durationSignature);
+      } catch { /* optional */ }
       const url = new URL(window.location.href);
       url.searchParams.set(PUBLIC_BOOKING_SELECTION_PARAM, selection);
       window.history.replaceState(window.history.state, "", url);
@@ -1224,11 +1233,6 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
       else toast.error("Confirme os dados da reserva antes de continuar.");
       return;
     }
-    if (!currentBookingQuote) {
-      toast.message("A validar o preço final. Aguarde um instante e tente novamente.");
-      return;
-    }
-
     const staffDbId =
       selectedSlot?.staff_id ??
       (professional !== "any" && professional
@@ -1318,6 +1322,7 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
         localStorage.removeItem(getDraftStorageKey(studio.slug));
         localStorage.removeItem(STORAGE_KEY);
         sessionStorage.removeItem(`bellza.booking.selection.${studio.slug}`);
+        sessionStorage.removeItem(`bellza.booking.duration.${studio.slug}`);
         const url = new URL(window.location.href);
         url.searchParams.delete(PUBLIC_BOOKING_SELECTION_PARAM);
         window.history.replaceState(window.history.state, "", url);
@@ -1425,7 +1430,9 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
   }, [professionals, selectedSlot?.staff_id]);
 
   const compatibleUpsells = useMemo(() => {
-    if (!service) return [];
+    // Joint RPC accepts only explicitly assigned services. Do not offer a separate
+    // review extra without an assignment; ordinary single-professional extras remain intact.
+    if (!service || isJointBooking) return [];
     const selectedPro =
       professional && professional !== "any" ? (professional as Professional) : selectedSlotProfessional;
     return upsells.filter((upsell) => {
@@ -1445,7 +1452,7 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
       if (selectedPro) return professionalCanPerformServices(selectedPro, requiredIds);
       return professionals.some((p) => professionalCanPerformServices(p, requiredIds));
     });
-  }, [service, upsells, professional, professionals, selectedSlotProfessional, selectedServiceIdSet, selectedServices]);
+  }, [service, upsells, professional, professionals, selectedSlotProfessional, selectedServiceIdSet, selectedServices, isJointBooking]);
   const addedUpsells = useMemo(
     () => compatibleUpsells.filter((u) => extras[u.id]),
     [compatibleUpsells, extras],
@@ -1505,7 +1512,19 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
     () => (pricedServiceDbIdsKey ? pricedServiceDbIdsKey.split(",") : []),
     [pricedServiceDbIdsKey],
   );
-  const bookingQuoteKey = `${studio.slug}:${pricedServiceDbIdsKey}`;
+  // The live catalogue can change while a customer is choosing a slot.
+  // This fingerprint only triggers a fresh server quote; it never sets duration or price.
+  const quoteCatalogueKey = JSON.stringify([
+    bookingQuoteServiceIds.map((id) => {
+      const item = services.find((entry) => resolveServiceId(entry.id) === id);
+      return [id, item?.durationMin, item?.price];
+    }),
+    (live.ready && service ? live.upsellsByServiceId[service.id] ?? [] : [])
+      .filter((offer) => bookingQuoteServiceIds.includes(resolveServiceId(offer.offeredServiceId)))
+      .map((offer) => [offer.id, offer.offeredServiceId, offer.durationMin, offer.price])
+      .sort((a,b) => String(a[0]).localeCompare(String(b[0]))),
+  ]);
+  const bookingQuoteKey = `${studio.slug}:${pricedServiceDbIdsKey}:${quoteCatalogueKey}`;
 
   useEffect(() => {
     if (bookingQuoteServiceIds.length === 0) {
@@ -1531,6 +1550,9 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
       })
         .then((quote) => {
           const validatedQuote = validateBookingQuote(quote);
+          if (!getEffectiveBookingDurations(bookingQuoteServiceIds, validatedQuote.lines, validatedQuote.total_duration_min)) {
+            throw new Error("Duração dos serviços não confirmada.");
+          }
           if (!active || settled) return;
           settled = true;
           if (requestTimeout !== null) window.clearTimeout(requestTimeout);
@@ -1554,9 +1576,36 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
 
   const currentBookingQuote = bookingQuote?.key === bookingQuoteKey ? bookingQuote : null;
   const quotedTotal = currentBookingQuote?.total_price ?? localBookingSummary?.total ?? null;
-  const quotedDuration = isJointBooking
-    ? jointDurationMin
-    : currentBookingQuote?.total_duration_min ?? localBookingSummary?.durationMin ?? null;
+  const effectiveDurations = useMemo(() => currentBookingQuote
+    ? getEffectiveBookingDurations(bookingQuoteServiceIds, currentBookingQuote.lines, currentBookingQuote.total_duration_min)
+    : null, [currentBookingQuote, bookingQuoteServiceIds]);
+  const jointStaffDurations = useMemo(() => getJointQuotedStaffDurations(jointAssignments, effectiveDurations),
+    [jointAssignments, effectiveDurations]);
+  const jointDurationMin = Math.max(0, ...jointStaffDurations.map((line) => line.durationMin));
+  const hasZeroOnlyJointLane = isJointBooking && jointStaffDurations.some((line) => line.durationMin === 0);
+  const quotedDuration = currentBookingQuote && effectiveDurations
+    ? isJointBooking ? (hasZeroOnlyJointLane ? null : (jointDurationMin || null)) : currentBookingQuote.total_duration_min
+    : null;
+  const durationSignature = useMemo(() => effectiveDurations && quotedDuration != null
+    ? getBookingDurationSignature(bookingQuoteServiceIds, effectiveDurations, isJointBooking ? jointStaffDurations : [])
+    : null, [effectiveDurations, quotedDuration, bookingQuoteServiceIds, isJointBooking, jointStaffDurations]);
+
+  // A slot selected for a different duration (or restored from an old
+  // session without a validated duration) is never silently reused.
+  useEffect(() => {
+    if (!selectedSlot || confirmed || pendingPayment || submitting || isBookingRequest) return;
+    if (hasZeroOnlyJointLane) {
+      setSelectedSlot(null);
+      setTime(null);
+      setStep(2);
+      return;
+    }
+    if (!durationSignature || selectedSlotDurationSignature.current === durationSignature) return;
+    setSelectedSlot(null);
+    setTime(null);
+    setStep(2);
+    toast.message("A duração da marcação foi atualizada. Confirme novamente o horário.");
+  }, [selectedSlot, durationSignature, hasZeroOnlyJointLane, confirmed, pendingPayment, submitting, isBookingRequest]);
   const quotedSavings =
     localBookingSummary && currentBookingQuote
       ? Math.round(
@@ -1593,42 +1642,6 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
       }
     }
     setExtras((current) => ({ ...current, [id]: !current[id] }));
-
-    if (!isSelected && service && upsell && date && selectedSlot?.staff_id) {
-      const nextDuration = (totalDuration as number) + upsell.durationMin;
-      const slotProfessional =
-        selectedSlotProfessional ??
-        (professional && professional !== "any" ? (professional as Professional) : null);
-      const minBookingNoticeMin =
-        slotProfessional?.currentStatus === "online" ? 0 : (studio.min_booking_notice_min ?? 30);
-      import("@/lib/availability")
-        .then(({ fetchAvailableSlots }) =>
-          fetchAvailableSlots({
-            studioSlug: studio.slug,
-            staffId: selectedSlot.staff_id,
-            date,
-            durationMin: nextDuration,
-            minBookingNoticeMin,
-            studioTimezone: studio.timezone,
-          }),
-        )
-        .then((slots) => {
-          if (slots.some((slot) => slot.slot_start === selectedSlot.slot_start)) return;
-          const replacement =
-            slots.find((slot) => slot.slot_start >= selectedSlot.slot_start) ?? slots[0] ?? null;
-          if (!replacement) return;
-          setSelectedSlot(replacement);
-          setTime(replacement.slot_label);
-        })
-        .catch((error) => {
-          console.warn("[public-booking] upsell slot refresh skipped", {
-            studioSlug: studio.slug,
-            staffId: selectedSlot.staff_id,
-            durationMin: nextDuration,
-            error: error instanceof Error ? error.message : String(error),
-          });
-        });
-    }
   };
 
   const proLabel = isJointBooking
@@ -2475,6 +2488,7 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
                     }}
                     selectedServices={selectedServices}
                     selectedTotal={quotedTotal}
+                    selectedDuration={currentBookingQuote?.total_duration_min ?? null}
                     onToggleService={handleToggleService}
                     onContinue={continueWithSelectedServices}
                       // Auto-select when only 1 professional is eligible — skip step 1
@@ -2538,13 +2552,13 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
             />
           )}
 
-          {step === 1 && service && localBookingSummary && selectedServices.length <= 1 && (
+          {step === 1 && service && localBookingSummary && selectedServices.length <= 1 && quotedDuration != null && (
             <ProfessionalStep
               pros={eligiblePros}
               selected={professional}
               studioSlug={studio.slug}
               studioTimezone={studio.timezone}
-              durationMin={localBookingSummary.durationMin}
+              durationMin={quotedDuration}
               onSelect={(p) => {
                 setProfessional(p);
                 setDate(null);
@@ -2555,15 +2569,20 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
             />
           )}
 
-          {step === 2 && service && localBookingSummary && (
+          {step === 1 && service && selectedServices.length <= 1 && quotedDuration == null && (
+            <BookingSummaryStatus failed={bookingQuoteErrorKey === bookingQuoteKey} onRetry={() => setBookingQuoteRetry((value) => value + 1)} />
+          )}
+
+          {step === 2 && service && localBookingSummary && quotedDuration != null && (
             <DateTimeStep
+              key={durationSignature ?? undefined}
               studioId={studio.id}
               studioSlug={studio.slug}
               studioTimezone={studio.timezone}
               staffId={isJointBooking ? null : professional && professional !== "any" ? resolveStaffId((professional as Professional).id) : null}
               eligibleStaffIds={eligibleDbStaffIds}
               getStaffId={(p) => resolveStaffId(p.id)}
-              durationMin={isJointBooking ? jointDurationMin : localBookingSummary.durationMin}
+              durationMin={quotedDuration}
               jointStaffDurations={isJointBooking ? jointStaffDurations : undefined}
               minBookingNoticeMin={
                 // Agenda disponível can surface same-day slots by skipping the minimum notice window.
@@ -2595,11 +2614,22 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
                 setSelectedSlot(null);
               }}
               onPickTime={(slot) => {
+                selectedSlotDurationSignature.current = durationSignature;
                 setTime(slot.slot_label);
                 setSelectedSlot(slot);
                 setStep(4);
               }}
             />
+          )}
+
+          {step === 2 && service && quotedDuration == null && (
+            hasZeroOnlyJointLane ? (
+              <section className="rounded-3xl border border-border bg-card p-5 text-center shadow-sm" role="status">
+                <p className="text-sm font-extrabold">Esta combinação precisa de outra distribuição de serviços.</p>
+                <p className="mt-2 text-xs text-muted-foreground">Uma profissional está associada apenas a serviços de zero minutos. Escolha uma profissional com tempo de atendimento ou contacte o estúdio.</p>
+                <button type="button" className="mt-4 rounded-xl bg-foreground px-4 py-2 text-xs font-bold text-background" onClick={() => { resetBookingSlot(); setStep(1); }}>Rever profissionais</button>
+              </section>
+            ) : <BookingSummaryStatus failed={bookingQuoteErrorKey === bookingQuoteKey} onRetry={() => setBookingQuoteRetry((value) => value + 1)} />
           )}
 
           {step === 3 && service && (
@@ -2612,16 +2642,16 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
             />
           )}
 
-          {step === 4 && service && date && time && currentBookingQuote && (
+          {step === 4 && service && date && time && currentBookingQuote && quotedDuration != null && (
             <ReviewStepPremium
               service={service}
-              services={selectedServices.length > 0 ? selectedServices : [service]}
+              services={(selectedServices.length > 0 ? selectedServices : [service]).map((item) => ({ ...item, durationMin: effectiveDurations!.get(resolveServiceId(item.id))! }))}
               proLabel={proLabel}
               date={date}
               time={time}
               extras={addedUpsells}
               total={currentBookingQuote.total_price}
-              duration={isJointBooking ? jointDurationMin : currentBookingQuote.total_duration_min}
+              duration={quotedDuration}
               savings={quotedSavings}
               client={client}
                 clientAccountEmail={clientArea?.profile?.email ?? user?.email ?? null}
@@ -2664,13 +2694,14 @@ export function BookingExperience({ studioId }: { studioId?: string } = {}) {
             service,
             professional,
             date,
-            time,
+            time: isBookingRequest || (durationSignature !== null && selectedSlotDurationSignature.current === durationSignature) ? time : null,
             clientValid,
-            bookingSummaryReady: currentBookingQuote !== null,
+            bookingSummaryReady: currentBookingQuote !== null && (isBookingRequest || (durationSignature !== null && selectedSlotDurationSignature.current === durationSignature)),
           })}
           submitting={submitting}
           total={step === 4 ? currentBookingQuote?.total_price ?? null : quotedTotal}
           duration={quotedDuration}
+          durationIsServiceSum={step === 1 && selectedServices.length > 1 && jointAssignments.length !== selectedServices.length}
           proLabel={service ? proLabel : null}
           savings={quotedSavings}
           requestMode={isBookingRequest}
@@ -3744,6 +3775,7 @@ function CategoryStep({
   onPick,
   selectedServices,
   selectedTotal,
+  selectedDuration,
   onToggleService,
   onContinue,
 }: {
@@ -3753,6 +3785,7 @@ function CategoryStep({
   onPick: (id: string) => void;
   selectedServices: Service[];
   selectedTotal: number | null;
+  selectedDuration: number | null;
   onToggleService: (s: Service) => void;
   onContinue: () => void;
 }) {
@@ -3767,7 +3800,7 @@ function CategoryStep({
     `${service.name} ${service.description ?? ""}`.toLowerCase().includes(query.toLowerCase()),
   );
   const selectedIds = new Set(selectedServices.map((service) => service.id));
-  const selectedDuration = selectedServices.reduce((sum, service) => sum + service.durationMin, 0);
+
 
   return (
     <section id="public-services" className="animate-slide-up space-y-3 pt-3">
@@ -3867,7 +3900,7 @@ function CategoryStep({
                   {selectedTotal == null ? "A calcular…" : formatMoney(selectedTotal)}
                 </p>
                 <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                  {selectedDuration} min
+                  {selectedServices.length > 1 && selectedDuration != null ? `${selectedDuration} min de serviços` : selectedDuration != null ? `${selectedDuration} min` : "A calcular duração…"}
                 </p>
               </div>
             </div>
@@ -4826,7 +4859,14 @@ function DateTimeStep({
     import("@/lib/availability")
       .then(async ({ fetchAvailableSlots }) => {
         let found: import("@/lib/availability").AvailableSlot[];
-        if (staffId || eligibleStaffList.length === 0) {
+        if (jointStaffDurations) {
+          const batches = await Promise.all(jointStaffDurations.map(({ staffId: id, durationMin: staffDuration }) =>
+            fetchAvailableSlots({ studioSlug, staffId: id, date: today, durationMin: staffDuration,
+              minBookingNoticeMin: 0, studioTimezone }),
+          ));
+          const otherStartSets = batches.slice(1).map((batch) => new Set(batch.map((slot) => slot.slot_start)));
+          found = (batches[0] ?? []).filter((slot) => otherStartSets.every((starts) => starts.has(slot.slot_start)));
+        } else if (staffId || eligibleStaffList.length === 0) {
           found = await fetchAvailableSlots({
             studioSlug,
             staffId,
@@ -4859,7 +4899,7 @@ function DateTimeStep({
       })
       .catch(() => { if (active) setImmediateCheck("no"); });
     return () => { active = false; };
-  }, [minBookingNoticeMin, studioSlug, studioTimezone, staffId, eligibleStaffList, durationMin]);
+  }, [minBookingNoticeMin, studioSlug, studioTimezone, staffId, eligibleStaffList, durationMin, jointStaffDurations]);
 
   const selectedSlotsFromAllStaff = useMemo(
     () =>
@@ -9366,6 +9406,7 @@ function StickyFooter({
   submitting,
   total,
   duration,
+  durationIsServiceSum,
   proLabel,
   savings,
   requestMode,
@@ -9376,6 +9417,7 @@ function StickyFooter({
   submitting: boolean;
   total: number | null;
   duration: number | null;
+  durationIsServiceSum: boolean;
   proLabel: string | null;
   savings: number;
   requestMode: boolean;
@@ -9412,7 +9454,7 @@ function StickyFooter({
             </div>
             <div className="min-w-0 text-right">
               <p className="font-mono text-[9px] uppercase tracking-widest text-muted-foreground">
-                {duration} min
+                {duration} min{durationIsServiceSum ? " de serviços" : ""}
               </p>
               <p className="max-w-[9rem] truncate text-xs font-medium" title={proLabel ?? "—"}>{proLabel ?? "—"}</p>
             </div>
