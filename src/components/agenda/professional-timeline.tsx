@@ -8,6 +8,7 @@ import {
   getProfessionalTimelineBounds,
   isProfessionalAvailableAtMinute,
   layoutProfessionalAppointments,
+  groupContiguousTimelineServices,
   type ProfessionalAvailabilityPeriod,
   type ProfessionalTimelineAppointment,
   type ProfessionalTimelineOccupancy,
@@ -132,7 +133,7 @@ export function ProfessionalTimeline({
       positioned.set(
         staffId,
         layoutProfessionalAppointments(
-          staffAppointments,
+          groupContiguousTimelineServices(staffAppointments),
           bounds.startHour,
           hourHeight,
           timeZone,
@@ -141,7 +142,7 @@ export function ProfessionalTimeline({
       );
     }
     return positioned;
-  }, [bounds.startHour, hourHeight, operationalAppointments, timeZone]);
+  }, [bounds.startHour, bounds.endHour, hourHeight, operationalAppointments, timeZone]);
   const visibleProfessionals = useMemo(
     () =>
       mobile
@@ -244,7 +245,7 @@ export function ProfessionalTimeline({
     const minutes = column ? getTimelineSlotMinutes(y, column.getBoundingClientRect().top,
       bounds.startHour, bounds.endHour, hourHeight) : (dragMinuteRef.current ?? getZonedMinutes(source.startsAt, timeZone));
     if (column) dragMinuteRef.current = minutes;
-    const duration = Math.max(15, Math.ceil((new Date(source.endsAt).getTime() - new Date(source.startsAt).getTime()) / 60000));
+    const duration = Math.max(0, (new Date(source.endsAt).getTime() - new Date(source.startsAt).getTime()) / 60000);
     const valid = staffId !== "unassigned";
     dragTargetRef.current = { staffId, minutes, valid };
     const previewKey = `${staffId}:${minutes}:${valid}:${duration}`;
@@ -268,7 +269,7 @@ export function ProfessionalTimeline({
     onDropAppointment?.(source, target.staffId, target.minutes);
   }
 
-  function startTouchDrag(appointment: ProfessionalTimelineAppointment, event: ReactTouchEvent<HTMLButtonElement>) {
+  function startTouchDrag(appointment: ProfessionalTimelineAppointment, event: ReactTouchEvent<HTMLElement>) {
     if (!onDropAppointment || unified || event.touches.length !== 1) return;
     const fromHandle = Boolean((event.target as HTMLElement).closest("[data-agenda-drag-handle]"));
     const start = event.touches[0];
@@ -624,6 +625,8 @@ export function ProfessionalTimeline({
                     const left = (appointment.lane / appointment.laneCount) * 100;
                     const width = 100 / appointment.laneCount;
                     const blocked = appointment.kind === "block";
+                    const groupedServices = appointment.groupedServices;
+                    const groupedServiceDetails = groupedServices?.map(service => `${service.serviceName}, ${service.durationLabel}${service.privateDetails && service.valueLabel ? `, ${service.valueLabel}` : ""}`).join("; ");
                     const lunch = blocked && /almo[cç]o|intervalo|pausa|lunch|break/i.test(appointment.clientName);
                     return blocked ? (
                       <button
@@ -634,6 +637,11 @@ export function ProfessionalTimeline({
                         style={{
                           top: appointment.top,
                           height: appointment.height,
+                          minHeight: 0,
+                          maxHeight: appointment.height,
+                          borderTopWidth: appointment.height < 2 ? 0 : undefined,
+                          borderBottomWidth: appointment.height < 2 ? 0 : undefined,
+                          paddingBlock: appointment.height < 2 ? 0 : undefined,
                           left: `calc(${left}% + 3px)`,
                           width: `calc(${width}% - 6px)`,
                         }}
@@ -663,105 +671,73 @@ export function ProfessionalTimeline({
                       <button
                         key={appointment.id}
                         type="button"
-                        draggable={Boolean(onDropAppointment && !unified && appointment.privateDetails && appointment.status === "confirmed")}
+                        draggable={Boolean(!groupedServices && onDropAppointment && !unified && appointment.privateDetails && appointment.status === "confirmed")}
                         onDragStart={(event) => {
-                          if (!onDropAppointment || unified) { event.preventDefault(); return; }
+                          if (groupedServices || !onDropAppointment || unified) { event.preventDefault(); return; }
                           dragSourceRef.current = appointment;
                           event.dataTransfer.effectAllowed = "move";
                           event.dataTransfer.setData("text/plain", appointment.id);
                         }}
                         onDragEnd={() => { dragSourceRef.current = null; dragTargetRef.current = null; dragMinuteRef.current = null; dragPreviewKeyRef.current = ""; setDragPreview(null); }}
-                        onTouchStart={(event) => { if (appointment.privateDetails && appointment.status === "confirmed") startTouchDrag(appointment, event); }}
+                        onTouchStart={(event) => { if (!groupedServices && appointment.privateDetails && appointment.status === "confirmed") startTouchDrag(appointment, event); }}
                         onClick={() => { if (suppressClickRef.current) { suppressClickRef.current = false; return; } onOpenAppointment(appointment); }}
-                        className={`absolute z-10 box-border overflow-hidden rounded-lg border border-l-[3px] px-1.5 text-left shadow-[0_1px_2px_hsl(0_0%_0%/0.06)] transition hover:z-20 hover:shadow-sm focus-visible:z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:rounded-xl md:px-2.5 ${appointment.height < 32 ? "py-px" : "py-0.5"} ${onDropAppointment && !unified && appointment.privateDetails && appointment.status === "confirmed" ? "pr-9 md:pr-2.5" : ""} ${draggingTouchId === appointment.id ? "ring-2 ring-sky-500 shadow-lg" : ""} ${appointmentTone(appointment.status, appointment.manualFit, appointmentColor)}`}
+                        className={`absolute z-10 box-border overflow-hidden rounded-lg border border-l-[3px] px-1.5 text-left shadow-[0_1px_2px_hsl(0_0%_0%/0.06)] transition hover:z-20 hover:shadow-sm focus-visible:z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:rounded-xl md:px-2.5 ${appointment.height < 18 ? "py-0" : appointment.height < 32 ? "py-px" : "py-0.5"} ${onDropAppointment && !unified && appointment.privateDetails && appointment.status === "confirmed" ? (appointment.height < 32 ? "pr-5 md:pr-2.5" : "pr-8 md:pr-2.5") : ""} ${draggingTouchId === appointment.id ? "ring-2 ring-sky-500 shadow-lg" : ""} ${appointmentTone(appointment.status, appointment.manualFit, appointmentColor)}`}
                         style={{
                           top: appointment.top,
                           height: appointment.height,
+                          minHeight: 0,
+                          maxHeight: appointment.height,
+                          borderTopWidth: appointment.height < 2 ? 0 : undefined,
+                          borderBottomWidth: appointment.height < 2 ? 0 : undefined,
+                          paddingBlock: appointment.height < 2 ? 0 : undefined,
                           left: `calc(${left}% + 3px)`,
                           width: `calc(${width}% - 6px)`,
                         }}
-                        aria-label={`${formatTime(appointment.startsAt, timeZone)}, ${appointment.clientName}, ${appointment.serviceName}, ${appointment.professionalName}, ${appointment.jointBooking ? "Atendimento conjunto, " : ""}${appointment.relatedServiceSummary ?? ""}, ${appointment.valueLabel ?? "valor privado"}, ${statusLabel(appointment.status)}${appointment.manualWhatsAppPending ? ", lembrete manual de WhatsApp pendente nos detalhes" : ""}`}
+                        aria-label={`${formatTime(appointment.startsAt, timeZone)} a ${formatTime(appointment.endsAt, timeZone)}, ${appointment.durationLabel}, ${appointment.clientName}, ${appointment.serviceName}, ${appointment.professionalName}, ${appointment.jointBooking ? "Atendimento conjunto, " : ""}${appointment.relatedServiceSummary ?? ""}, ${groupedServiceDetails ?? appointment.valueLabel ?? "valor privado"}, ${statusLabel(appointment.status)}${appointment.manualWhatsAppPending ? ", lembrete manual de WhatsApp pendente nos detalhes" : ""}`}
+                        title={`${formatTime(appointment.startsAt,timeZone)} – ${formatTime(appointment.endsAt,timeZone)} · ${appointment.durationLabel} · ${appointment.serviceName} · ${appointment.clientName}${appointment.jointBooking ? " · Atendimento conjunto" : ""}${groupedServiceDetails ? ` · ${groupedServiceDetails}` : ""}`}
                         data-timeline-entry="appointment"
                       >
-                        {onDropAppointment && !unified && appointment.privateDetails && appointment.status === "confirmed" &&
+                        {!groupedServices && onDropAppointment && !unified && appointment.privateDetails && appointment.status === "confirmed" &&
                           <span data-agenda-drag-handle aria-hidden="true"
-                            className="absolute right-0 top-0 z-20 flex h-full max-h-8 w-8 items-center justify-center rounded-bl-lg bg-background/75 text-foreground touch-none md:hidden">
-                            <GripVertical className="size-4" />
+                            className={`absolute right-0 top-0 z-20 flex h-full max-h-8 items-center justify-center rounded-bl-lg bg-background/75 text-foreground touch-none md:hidden ${appointment.height < 32 ? "w-4" : "w-7"}`}>
+                            <GripVertical className={appointment.height < 18 ? "size-2.5" : "size-4"} />
                           </span>}
-                        <span className="flex min-w-0 items-center justify-between gap-1">
-                          <span className="shrink-0 whitespace-nowrap font-mono text-[9px] font-bold leading-none tabular-nums md:text-[10px]">
-                            {formatTime(appointment.startsAt, timeZone)}
-                            {appointment.height >= 32 && <> – {formatTime(appointment.endsAt, timeZone)}</>}
+                        {groupedServices && appointment.height >= 44 ? (
+                          <span className="block min-w-0 whitespace-normal leading-[1.05]">
+                            <span className="flex items-center justify-between font-mono text-[9px] font-black tabular-nums"><span>{formatTime(appointment.startsAt,timeZone)} – {formatTime(appointment.endsAt,timeZone)}</span><span>{appointment.durationLabel}</span></span>
+                            <span className="block break-words text-[10px] font-black">{appointment.clientName}</span>
+                            <span className="flex items-center justify-between gap-1 text-[9px] font-bold opacity-85"><span>Atendimento conjunto</span><AppointmentStatusBadge appointment={appointment} /></span>
+                            {groupedServices.map(service => <span key={service.id} className="flex items-center gap-1 text-[10px] font-semibold leading-[1.05]"><span className="min-w-0 flex-1 break-words">{service.serviceName}</span><span className="shrink-0">{service.durationLabel}{service.privateDetails && service.valueLabel ? ` · ${service.valueLabel}` : ""}</span>{onDropAppointment && !unified && service.privateDetails && service.status === "confirmed" && <span data-agenda-drag-handle data-service-drag={service.id} title={`Mover ${service.serviceName}`} draggable onDragStart={event => {event.stopPropagation(); dragSourceRef.current=service; event.dataTransfer.effectAllowed="move"; event.dataTransfer.setData("text/plain",service.id);}} onTouchStart={event => {event.stopPropagation(); startTouchDrag(service,event);}} className="shrink-0 touch-none cursor-grab"><GripVertical className="size-3" /></span>}</span>)}
                           </span>
-                          {appointment.height < 32 && (
-                            <span className="flex min-w-0 flex-1 items-baseline gap-1 text-[9px] leading-none">
-                              {appointment.manualWhatsAppPending && <span className="size-1.5 shrink-0 rounded-full bg-amber-600" title="Lembrete pendente" />}
-                              <span className="min-w-0 flex-[3] truncate font-black">{appointment.serviceName}</span>
-                              <span className="min-w-0 flex-[2] truncate font-semibold">{appointment.clientName}</span>
-                            </span>
-                          )}
-                          {appointment.height >= 32 && (appointment.manualWhatsAppPending ? (
-                            <span className="inline-flex shrink-0 items-center rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[8px] font-bold text-amber-900 dark:text-amber-200">
-                              Lembrete pendente
-                            </span>
-                          ) : appointment.attendancePending ? (
-                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-[0.04em] text-amber-900 dark:text-amber-200">
-                              <Clock3 className="size-2.5" />
-                              Confirmar
-                            </span>
-                          ) : appointment.status === "completed" ? (
-                            <span className="shrink-0 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[8px] font-black uppercase text-emerald-900 dark:text-emerald-200">
-                              Compareceu
-                            </span>
-                          ) : appointment.status === "no_show" ? (
-                            <span className="shrink-0 rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[8px] font-black uppercase text-rose-900 dark:text-rose-200">
-                              Faltou
-                            </span>
-                          ) : appointment.manualFit ? (
-                            <span
-                              className="shrink-0 rounded-full border border-violet-500/25 bg-violet-500/12 px-1.5 py-0.5 text-[7px] font-black uppercase tracking-[0.05em] text-violet-800 dark:text-violet-200"
-                              title="Encaixe manual"
-                            >
-                              <span className="md:hidden">E</span>
-                              <span className="hidden md:inline">Encaixe</span>
-                            </span>
-                          ) : (
-                            <span className="max-w-[6.5rem] shrink-0 truncate rounded-full bg-background/55 px-1.5 py-0.5 text-[7px] font-black uppercase tracking-[0.04em]">
-                              {statusLabel(appointment.status)}
-                            </span>
-                          ))}
-                        </span>
-                        {appointment.height >= 32 && appointment.height < 44 && (
-                          <span className="mt-0.5 flex min-w-0 items-baseline gap-1 leading-tight">
-                            <span className="min-w-0 flex-[3] truncate text-[10px] font-black md:text-xs">{appointment.serviceName}</span>
-                            <span className="min-w-0 flex-[2] truncate text-[9px] font-semibold md:text-[10px]">{appointment.clientName}</span>
+                        ) : appointment.height < 32 ? (
+                          <span className="flex h-full min-w-0 items-center gap-1 overflow-hidden" style={{fontSize:9,lineHeight:"10px"}}>
+                            <span className="shrink-0 whitespace-nowrap font-mono font-black tabular-nums">{formatTime(appointment.startsAt,timeZone)}–{formatTime(appointment.endsAt,timeZone)}</span>
+                            <span className="min-w-0 flex-1 whitespace-nowrap overflow-hidden font-bold">{appointment.serviceName}</span>
+                            {appointment.jointBooking && <span className="shrink-0 font-semibold">Conjunto</span>}
+                            {appointment.manualWhatsAppPending && <span className="size-1.5 shrink-0 rounded-full bg-amber-600" title="Lembrete pendente" />}
+                            <span className="shrink-0 whitespace-nowrap font-mono font-bold">{appointment.durationLabel}</span>
                           </span>
-                        )}
-                        {appointment.height >= 44 && (
-                          <span className="mt-0.5 block truncate text-[11px] font-black leading-tight md:text-xs">
-                            {appointment.serviceName}{unified ? ` · ${appointment.professionalName}` : ""}
-                          </span>
-                        )}
-                        {appointment.height >= 44 && (
-                          <span className="mt-0.5 block truncate text-[10px] font-semibold leading-tight md:text-[11px]">
-                            {appointment.clientName}
-                          </span>
-                        )}
-                        {appointment.jointBooking && appointment.height >= 58 && (
-                          <span className="mt-0.5 block truncate text-[8px] font-bold leading-tight opacity-80">
-                            Atendimento conjunto
-                          </span>
-                        )}
-                        {appointment.height >= 58 && (
-                          <span className="mt-0.5 flex min-w-0 items-center justify-between gap-2 text-[9px] font-semibold leading-tight opacity-70">
-                            <span className="truncate">
-                              {appointment.professionalName} · {appointment.durationLabel}
+                        ) : (
+                          <span className="block min-w-0 whitespace-normal leading-[1.05]">
+                            <span className="flex min-w-0 flex-wrap items-center justify-between gap-x-1 gap-y-0.5 font-mono text-[9px] font-black tabular-nums md:text-[10px]">
+                              <span className="whitespace-nowrap">{formatTime(appointment.startsAt,timeZone)} – {formatTime(appointment.endsAt,timeZone)}</span>
+                              <span className="whitespace-nowrap">{appointment.durationLabel}</span>
                             </span>
-                            {appointment.valueLabel && (
-                              <span className="shrink-0 whitespace-nowrap">
-                                {appointment.valueLabel}
+                            <span className="mt-px block break-words text-[11px] font-black [overflow-wrap:anywhere] md:text-xs">{appointment.serviceName}</span>
+                            {appointment.height >= 38 && <span className="mt-px block break-words text-[10px] font-semibold [overflow-wrap:anywhere] md:text-[11px]">{appointment.clientName}</span>}
+                            {appointment.jointBooking && appointment.height >= 44 && (
+                              <span className="mt-px flex flex-wrap items-center justify-between gap-x-1 whitespace-normal text-[9px] font-bold opacity-85">
+                                <span>Atendimento conjunto</span>
+                                {appointment.height < 58 && <AppointmentStatusBadge appointment={appointment} />}
                               </span>
                             )}
+                            {appointment.height >= 58 && (
+                              <span className="mt-0.5 flex min-w-0 flex-wrap items-center justify-between gap-x-1 text-[9px] font-semibold opacity-85">
+                                <span className="break-words [overflow-wrap:anywhere]">{appointment.professionalName}{appointment.valueLabel ? ` · ${appointment.valueLabel}` : ""}</span>
+                                <AppointmentStatusBadge appointment={appointment} />
+                              </span>
+                            )}
+                            {appointment.height < 58 && appointment.height >= 44 && !appointment.jointBooking && <AppointmentStatusBadge appointment={appointment} />}
                           </span>
                         )}
                       </button>
@@ -948,6 +924,15 @@ function Legend({ tone, label }: { tone: string; label: string }) {
       {label}
     </span>
   );
+}
+
+function AppointmentStatusBadge({appointment}: {appointment: ProfessionalTimelineAppointment}) {
+  if (appointment.manualWhatsAppPending) return <span className="rounded-full bg-amber-500/15 px-1 py-px text-[8px] font-bold text-amber-900 dark:text-amber-200">Lembrete pendente</span>;
+  if (appointment.attendancePending) return <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-1 py-px text-[8px] font-black text-amber-900 dark:text-amber-200"><Clock3 className="size-2.5"/>Confirmar</span>;
+  if (appointment.status === "completed") return <span className="rounded-full bg-emerald-500/15 px-1 py-px text-[8px] font-black text-emerald-900 dark:text-emerald-200">Compareceu</span>;
+  if (appointment.status === "no_show") return <span className="rounded-full bg-rose-500/15 px-1 py-px text-[8px] font-black text-rose-900 dark:text-rose-200">Faltou</span>;
+  if (appointment.manualFit) return <span className="rounded-full bg-violet-500/12 px-1 py-px text-[8px] font-black text-violet-800 dark:text-violet-200">Encaixe</span>;
+  return <span className="rounded-full bg-background/55 px-1 py-px text-[8px] font-black">{statusLabel(appointment.status)}</span>;
 }
 
 function appointmentTone(status: string, manualFit?: boolean, color: AgendaColor = "sky") {

@@ -74,12 +74,12 @@ export function getTimelineVisualPeriods(
     && (!dateKey || (getStudioDateKey(a.startsAt, timeZone) <= dateKey && getStudioDateKey(a.endsAt, timeZone) >= dateKey))).map((a) => {
     const startsBeforeDay = Boolean(dateKey && getStudioDateKey(a.startsAt, timeZone) < dateKey);
     const startMinutes = startsBeforeDay ? 0 : getZonedMinutes(a.startsAt, timeZone);
-    // Match the existing card's visual minimum without changing its real duration.
+    // Display the exact occupied interval; no artificial fifteen-minute minimum.
     const endMinutes = dateKey && getStudioDateKey(a.endsAt, timeZone) > dateKey ? 1440
       : startsBeforeDay ? getZonedMinutes(a.endsAt, timeZone)
-      : startMinutes + Math.max(15, (new Date(a.endsAt).getTime() - new Date(a.startsAt).getTime()) / 60000);
+      : startMinutes + Math.max(0, (new Date(a.endsAt).getTime() - new Date(a.startsAt).getTime()) / 60000);
     return { startMinutes, endMinutes };
-  });
+  }).filter((interval) => interval.endMinutes > interval.startMinutes);
   const result: Array<{ startMinutes: number; endMinutes: number; kind: "free" | "break" }> = [];
   const subtract = (start: number, end: number, kind: "free" | "break") => {
     let gaps = [{ startMinutes: start, endMinutes: end }];
@@ -115,6 +115,7 @@ export type ProfessionalTimelineAppointment = {
   attendancePending?: boolean;
   manualWhatsAppPending?: boolean;
   manualFit?: boolean;
+  groupedServices?: ProfessionalTimelineAppointment[];
 };
 
 export type ProfessionalTimelineOccupancy = Pick<ProfessionalTimelineAppointment,
@@ -150,6 +151,39 @@ export function isProfessionalAvailableAtMinute(
   );
 }
 
+// Display grouping only: never combine reservations, professionals or gaps.
+export function groupContiguousTimelineServices(appointments: ProfessionalTimelineAppointment[]) {
+  const groups: ProfessionalTimelineAppointment[][] = [];
+  const sorted = [...appointments].sort((a,b) => Date.parse(a.startsAt)-Date.parse(b.startsAt));
+  for (const entry of sorted) {
+    const match = entry.sourceId && entry.staffId !== "unassigned" && entry.jointBooking && entry.kind !== "block"
+      ? groups.find(group => {
+          const first = group[0];
+          return first.sourceId === entry.sourceId && first.staffId === entry.staffId
+            && first.jointBooking && first.kind !== "block" && first.status === entry.status
+            && first.privateDetails === entry.privateDetails && first.manualFit === entry.manualFit
+            && first.attendancePending === entry.attendancePending && first.manualWhatsAppPending === entry.manualWhatsAppPending
+            && Date.parse(entry.startsAt) <= Math.max(...group.map(item => Date.parse(item.endsAt)));
+        })
+      : undefined;
+    if (match) match.push(entry); else groups.push([entry]);
+  }
+  return groups.map(group => {
+    const first = group[0];
+    if (group.length === 1) return first;
+    const endsAt = new Date(Math.max(...group.map(item => Date.parse(item.endsAt)))).toISOString();
+    const minutes = Math.round((Date.parse(endsAt)-Date.parse(first.startsAt))/60000);
+    return {
+      ...first,
+      endsAt,
+      durationLabel: `${minutes} min`,
+      serviceName: group.map(item => item.serviceName).join(" + "),
+      valueLabel: undefined, // Individual prices remain visible in the existing reservation details.
+      groupedServices: group,
+    };
+  });
+}
+
 export function layoutProfessionalAppointments(
   appointments: ProfessionalTimelineAppointment[],
   startHour: number,
@@ -169,7 +203,7 @@ export function layoutProfessionalAppointments(
     const laneEnds: number[] = [];
     const assigned = group.map((appointment) => {
       const start = new Date(appointment.startsAt).getTime();
-      const end = Math.max(start + 15 * 60_000, new Date(appointment.endsAt).getTime());
+      const end = Math.max(start, new Date(appointment.endsAt).getTime());
       let lane = laneEnds.findIndex((laneEnd) => laneEnd <= start);
       if (lane < 0) lane = laneEnds.length;
       laneEnds[lane] = end;
@@ -181,15 +215,12 @@ export function layoutProfessionalAppointments(
       const start = new Date(appointment.startsAt);
       const end = new Date(appointment.endsAt);
       const startMinutes = getZonedMinutes(start, timeZone);
-      const durationMinutes = Math.max(15, (end.getTime() - start.getTime()) / 60_000);
-      const visibleDurationMinutes = Math.max(
-        1,
-        Math.min(durationMinutes, endHour * 60 - startMinutes),
-      );
+      const durationMinutes = Math.max(0, (end.getTime() - start.getTime()) / 60_000);
+      const visibleDurationMinutes = Math.max(0, Math.min(durationMinutes, endHour * 60 - startMinutes));
       result.push({
         ...appointment,
         top: ((startMinutes - startHour * 60) / 60) * hourHeight,
-        height: (visibleDurationMinutes / 60) * hourHeight,
+        height: Math.max(1, (visibleDurationMinutes / 60) * hourHeight),
         lane,
         laneCount,
       });
@@ -199,15 +230,31 @@ export function layoutProfessionalAppointments(
     groupEnd = 0;
   };
 
+  const instantMarkers: ProfessionalTimelineAppointment[] = [];
   for (const appointment of sorted) {
     const start = new Date(appointment.startsAt).getTime();
-    const end = Math.max(start + 15 * 60_000, new Date(appointment.endsAt).getTime());
+    const end = Math.max(start, new Date(appointment.endsAt).getTime());
+    if (end === start) {
+      instantMarkers.push(appointment);
+      continue;
+    }
     if (group.length > 0 && start >= groupEnd) flush();
     group.push(appointment);
     groupEnd = Math.max(groupEnd, end);
   }
   flush();
 
+  // A zero-duration event is an instant marker, not an occupied lane. Its
+  // accessible full details are outside the proportional time grid.
+  for (const appointment of instantMarkers) {
+    result.push({
+      ...appointment,
+      top: ((getZonedMinutes(appointment.startsAt, timeZone) - startHour * 60) / 60) * hourHeight,
+      height: 1,
+      lane: 0,
+      laneCount: 1,
+    });
+  }
   return result;
 }
 
@@ -222,7 +269,7 @@ export function getProfessionalTimelineBounds(
     const start = new Date(appointment.startsAt);
     const end = new Date(appointment.endsAt);
     const startMinutes = getZonedMinutes(start, timeZone);
-    const durationMinutes = Math.max(15, (end.getTime() - start.getTime()) / 60_000);
+    const durationMinutes = Math.max(0, (end.getTime() - start.getTime()) / 60_000);
     starts.push(startMinutes / 60);
     // Use the real duration instead of the zoned clock at the end. An appointment
     // crossing midnight must extend to the end of this day's timeline, not wrap
