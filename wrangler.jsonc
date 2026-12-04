@@ -46,6 +46,9 @@
       }
     },
     "staging": {
+      "build": {
+        "command": "node scripts/block-unsafe-wrangler-deploy.mjs"
+      },
       "name": "tanstack-start-app-staging",
       "workers_dev": true,
       "routes": [],

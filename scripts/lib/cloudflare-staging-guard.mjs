@@ -167,14 +167,22 @@ export function assertSafeWranglerConfiguration({ cwd = process.cwd(), configTex
       "the root Wrangler target contains routes or schedules",
     );
   }
-  if (config.build?.command !== WRANGLER_BUILD_GUARD_COMMAND) {
+  // Production keeps its existing root hook. The staging environment must
+  // opt into its own strict hook; an inherited production hook is never valid.
+  if (config.build?.command !== WRANGLER_BUILD_GUARD_COMMAND + " --production") {
     throw new CloudflareStagingGuardError(
-      "MISSING_BUILD_GUARD",
-      "the Wrangler pre-upload guard is not configured",
+      "MISSING_PRODUCTION_BUILD_GUARD",
+      "the existing root production pre-upload guard must remain unchanged",
     );
   }
 
   const staging = config.env?.staging;
+  if (staging?.build?.command !== WRANGLER_BUILD_GUARD_COMMAND) {
+    throw new CloudflareStagingGuardError(
+      "MISSING_BUILD_GUARD",
+      "staging must explicitly configure its own pre-upload guard",
+    );
+  }
   if (!staging || staging.name !== STAGING_WORKER_NAME || staging.workers_dev !== true) {
     throw new CloudflareStagingGuardError(
       "INVALID_STAGING_CONFIG",
